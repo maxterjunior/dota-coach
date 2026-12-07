@@ -1,7 +1,9 @@
 import type { ConstAbility, DurationRow } from "../api/types";
+import type { HeroPositionRow } from "../api/stratz";
+import positionsJson from "../data/positions.json" with { type: "json" };
 import savesJson from "../data/saves.json" with { type: "json" };
 import type { HeroInfo } from "../heroes";
-import type { Weights } from "./weights";
+import { DEFAULT_WEIGHTS, type Weights } from "./weights";
 
 /**
  * Funciones que un draft necesita cubrir y cómo se calculan para cada héroe.
@@ -130,9 +132,52 @@ export function powerCurve(rows: DurationRow[], w: Weights["powerCurve"]): Power
   return { earlyWinrate: early, lateWinrate: late, delta, label, games: total };
 }
 
-/** Qué tan bien encaja un héroe en una posición (1..5), solo con roles. 0 = descartado. */
-export function positionFit(hero: HeroInfo, position?: number): number {
+/**
+ * Fracción de las partidas de cada héroe que se juega en cada posición, según STRATZ.
+ * heroId → [pos1, pos2, pos3, pos4, pos5] (suman 1). Solo entran héroes con al menos
+ * `positions.minGames` partidas; el resto usa los roles.
+ */
+export type PositionShares = Map<number, number[]>;
+
+export function buildPositionShares(rows: HeroPositionRow[], w: Weights = DEFAULT_WEIGHTS): PositionShares {
+  const games = new Map<number, number[]>();
+  for (const r of rows) {
+    if (r.position < 1 || r.position > 5) continue;
+    const g = games.get(r.heroId) ?? [0, 0, 0, 0, 0];
+    g[r.position - 1]! += r.matchCount;
+    games.set(r.heroId, g);
+  }
+  const shares: PositionShares = new Map();
+  for (const [id, g] of games) {
+    const total = g.reduce((a, b) => a + b, 0);
+    if (total >= w.positions.minGames) shares.set(id, g.map((x) => x / total));
+  }
+  return shares;
+}
+
+const POSITION_OVERRIDES = positionsJson as unknown as Record<string, Record<string, number> | string>;
+
+/**
+ * Qué tan bien encaja un héroe en una posición (1..5). 0 = descartado.
+ * Con datos de STRATZ (`shares`) se usa cuánto se juega de verdad el héroe en esa posición;
+ * sin ellos, los roles de dotaconstants corregidos con data/positions.json.
+ */
+export function positionFit(hero: HeroInfo, position?: number, shares?: PositionShares, w: Weights = DEFAULT_WEIGHTS): number {
   if (!position) return 1;
+  const s = shares?.get(hero.id)?.[position - 1];
+  if (s !== undefined) {
+    const { minShare, fullShare } = w.positions;
+    if (s < minShare) return 0;
+    return Math.min(1, s / fullShare);
+  }
+  const override = POSITION_OVERRIDES[hero.key];
+  const o = typeof override === "object" ? override[String(position)] : undefined;
+  if (o !== undefined) return o;
+  return roleFit(hero, position);
+}
+
+/** Encaje por posición solo con los roles de dotaconstants. */
+function roleFit(hero: HeroInfo, position: number): number {
   const has = (r: string) => hero.roles.includes(r);
   // "Support puro": tiene el rol Support y no es Carry ni Durable. No se recomienda para mid ni offlane.
   const pureSupport = has("Support") && !has("Carry") && !has("Durable");

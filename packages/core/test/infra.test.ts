@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { HttpClient } from "../src/api/http";
+import { StratzClient } from "../src/api/stratz";
 import { ValvePatchClient } from "../src/api/valvePatches";
 import { DataCache } from "../src/cache";
 import { DataUnavailableError, HeroNotFoundError } from "../src/errors";
@@ -88,6 +89,31 @@ describe("HttpClient", () => {
     const http = new HttpClient({ fetch: async () => (n++, json({}, 404)), minIntervalMs: 0, sleep: noSleep });
     await expect(http.getJson("u")).rejects.toThrow(/404/);
     expect(n).toBe(1);
+  });
+});
+
+describe("StratzClient", () => {
+  it("manda el token y el User-Agent, y traduce las posiciones", async () => {
+    let req: { url: string; init?: RequestInit } | undefined;
+    const http = new HttpClient({
+      fetch: async (url, init) => {
+        req = { url, init };
+        return json({ data: { heroStats: { stats: [{ heroId: 42, position: "POSITION_3", matchCount: 10, winCount: 6 }, { heroId: 42, position: "UNKNOWN", matchCount: 1, winCount: 0 }] } } });
+      },
+      minIntervalMs: 0,
+      sleep: noSleep,
+    });
+    const rows = await new StratzClient(http, "tok").heroPositions();
+    expect(rows).toEqual([{ heroId: 42, position: 3, matchCount: 10, winCount: 6 }]);
+    expect(req!.init!.method).toBe("POST");
+    const headers = req!.init!.headers as Record<string, string>;
+    expect(headers.authorization).toBe("Bearer tok");
+    expect(headers["user-agent"]).toBe("STRATZ_API");
+    expect(JSON.parse(req!.init!.body as string).query).toContain("groupByPosition: true");
+  });
+  it("un error de GraphQL (HTTP 200) se lanza como error", async () => {
+    const http = new HttpClient({ fetch: async () => json({ errors: [{ message: "bad token" }] }), minIntervalMs: 0, sleep: noSleep });
+    await expect(new StratzClient(http, "tok").heroPositions()).rejects.toThrow(/bad token/);
   });
 });
 

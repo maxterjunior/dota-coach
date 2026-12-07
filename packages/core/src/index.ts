@@ -1,6 +1,7 @@
 export * from "./api/types";
 export { HttpClient, type FetchLike, type HttpClientOptions } from "./api/http";
 export { OpenDotaProvider, OPENDOTA_BASE } from "./api/opendota";
+export { StratzClient, STRATZ_GRAPHQL, type HeroPositionRow } from "./api/stratz";
 export { ConstantsClient, DOTACONSTANTS_BASE } from "./api/constants";
 export { ValvePatchClient, VALVE_DATAFEED } from "./api/valvePatches";
 export * from "./storage/Storage";

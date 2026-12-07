@@ -30,6 +30,9 @@ export const HEROES = {
   sniper: hero(35, "sniper", ["Carry", "Nuker"], "agi"),
   jugg: hero(8, "juggernaut", ["Carry", "Pusher", "Escape"], "agi"),
   oracle: hero(111, "oracle", ["Support", "Nuker", "Disabler", "Escape"], "int"),
+  // dotaconstants todavía le da el rol Support, aunque casi nunca se juega de soporte.
+  wk: hero(42, "skeleton_king", ["Carry", "Support", "Durable", "Disabler", "Initiator"]),
+  lina: hero(25, "lina", ["Support", "Carry", "Nuker", "Disabler"], "int"),
 };
 
 /** Filas de matchups del enemigo: [heroId, partidas, victorias DEL ENEMIGO]. */

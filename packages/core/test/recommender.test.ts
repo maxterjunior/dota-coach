@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { analyzeDraft } from "../src/recommender/analyzeDraft";
 import { matchupAdvantage, recommendPick, type RecommendInput } from "../src/recommender/recommendPick";
-import { powerCurve, positionFit, type PowerCurve } from "../src/recommender/roles";
+import { buildPositionShares, powerCurve, positionFit, type PowerCurve } from "../src/recommender/roles";
+import type { HeroPositionRow } from "../src/api/stratz";
 import { DEFAULT_WEIGHTS, mergeWeights } from "../src/recommender/weights";
 import { HEROES, profile, rows } from "./helpers";
 
@@ -119,6 +120,57 @@ describe("positionFit", () => {
     expect(positionFit(profile(HEROES.lion).hero, 3)).toBe(0);
     expect(positionFit(profile(HEROES.sniper).hero, 2)).toBeGreaterThan(0);
     expect(positionFit(profile(HEROES.pudge).hero, 3)).toBeGreaterThan(0);
+  });
+});
+
+/** Filas de STRATZ: [heroId, partidas en pos 1..5]. */
+function positionRows(...r: [number, number[]][]): HeroPositionRow[] {
+  return r.flatMap(([heroId, games]) => games.map((matchCount, i) => ({ heroId, position: i + 1, matchCount, winCount: matchCount / 2 })));
+}
+// Proporciones parecidas a las reales de STRATZ.
+const STRATZ_ROWS = positionRows(
+  [42, [2910, 250, 6640, 140, 60]], // Wraith King: pos 5 = 0,6 %
+  [5, [30, 140, 40, 2880, 6910]], // Crystal Maiden
+  [25, [340, 6910, 170, 1620, 960]], // Lina
+);
+
+describe("positionFit con datos de STRATZ", () => {
+  const shares = buildPositionShares(STRATZ_ROWS);
+  const wk = profile(HEROES.wk).hero;
+
+  it("no recomienda a Wraith King de pos 5 aunque tenga el rol Support", () => {
+    expect(positionFit(wk, 5, shares)).toBe(0);
+    expect(positionFit(wk, 4, shares)).toBe(0);
+    expect(positionFit(wk, 3, shares)).toBe(1);
+    expect(positionFit(wk, 1, shares)).toBe(1);
+  });
+  it("es proporcional entre minShare y fullShare", () => {
+    expect(positionFit(profile(HEROES.cm).hero, 5, shares)).toBe(1);
+    // Lina pos 4: 1620 / 10000 = 0,162 → 0,162 / 0,25
+    expect(positionFit(profile(HEROES.lina).hero, 4, shares)).toBeCloseTo(0.648);
+  });
+  it("con pocas partidas usa los roles", () => {
+    const few = buildPositionShares(positionRows([42, [10, 0, 10, 0, 0]]));
+    expect(few.has(42)).toBe(false);
+    expect(positionFit(profile(HEROES.cm).hero, 5, few)).toBe(1);
+  });
+  it("recommendPick descarta a Wraith King de pos 5", () => {
+    const all = [...profiles, profile(HEROES.wk)];
+    const recs = recommendPick(input({ profiles: all, position: 5, positionShares: shares }));
+    expect(recs.some((r) => r.heroId === 42)).toBe(false);
+    expect(recs.some((r) => r.heroId === 5)).toBe(true);
+  });
+});
+
+describe("positionFit sin STRATZ (data/positions.json)", () => {
+  it("corrige a los héroes con roles engañosos", () => {
+    expect(positionFit(profile(HEROES.wk).hero, 5)).toBe(0);
+    expect(positionFit(profile(HEROES.wk).hero, 4)).toBe(0);
+    expect(positionFit(profile(HEROES.lina).hero, 4)).toBe(0.5);
+    expect(positionFit(profile(HEROES.lina).hero, 5)).toBe(0.3);
+  });
+  it("las posiciones que no están en la lista usan los roles", () => {
+    expect(positionFit(profile(HEROES.wk).hero, 1)).toBe(1);
   });
 });
 

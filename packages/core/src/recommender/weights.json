@@ -31,6 +31,12 @@
     "2": { "matchup": 1.0, "safety": 0.5, "meta": 0.5 },
     "3": { "matchup": 1.6, "safety": 0, "meta": 0.3 }
   },
+  "positions": {
+    "_comment": "Encaje por posición con datos de STRATZ (fracción de las partidas del héroe jugadas en esa posición). Por debajo de minShare el héroe no se recomienda en esa posición; desde fullShare encaja al 100%; entre medio, proporcional. Héroes con menos de minGames partidas usan los roles de dotaconstants.",
+    "minShare": 0.05,
+    "fullShare": 0.25,
+    "minGames": 500
+  },
   "lowSample": {
     "heroGames": 2000,
     "matchupGames": 100,

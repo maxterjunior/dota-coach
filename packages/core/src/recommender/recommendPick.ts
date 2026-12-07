@@ -1,5 +1,5 @@
 import type { MatchupRow } from "../api/types";
-import { DRAFT_FUNCTIONS, FUNCTION_LABELS, positionFit, type DraftFunction, type HeroProfile } from "./roles";
+import { DRAFT_FUNCTIONS, FUNCTION_LABELS, positionFit, type DraftFunction, type HeroProfile, type PositionShares } from "./roles";
 import type { Weights } from "./weights";
 
 /**
@@ -65,6 +65,8 @@ export interface RecommendInput {
   safety?: Map<number, Vulnerability>;
   /** Pesos que reemplazan a los de `weights.score` (el modo rondas los cambia por ronda). */
   scoreWeights?: Partial<ScoreWeights>;
+  /** Opcional: cuánto se juega cada héroe en cada posición (STRATZ). Sin esto, se usan los roles. */
+  positionShares?: PositionShares;
 }
 
 export type ScoreWeights = Weights["score"] & { safety: number };
@@ -150,7 +152,7 @@ export function recommendPick(input: RecommendInput): Recommendation[] {
   for (const cand of input.profiles) {
     const id = cand.hero.id;
     if (taken.has(id)) continue;
-    const fit = positionFit(cand.hero, input.position);
+    const fit = positionFit(cand.hero, input.position, input.positionShares, w);
     if (fit === 0) continue;
 
     // 1) Matchup

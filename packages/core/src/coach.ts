@@ -1,6 +1,7 @@
 import { ConstantsClient } from "./api/constants";
 import { HttpClient, type FetchLike } from "./api/http";
 import { OpenDotaProvider } from "./api/opendota";
+import { StratzClient } from "./api/stratz";
 import type {
   ConstAbility,
   ConstHero,
@@ -24,7 +25,7 @@ import { HeroIndex, type HeroInfo } from "./heroes";
 import { PatchService, summarizePatchNotes, type ChangeSummary } from "./patch";
 import { analyzeDraft, type DraftAnalysis } from "./recommender/analyzeDraft";
 import { recommendPick, type Recommendation, type Vulnerability } from "./recommender/recommendPick";
-import { positionFit } from "./recommender/roles";
+import { buildPositionShares, positionFit, type PositionShares } from "./recommender/roles";
 import { recommendRound, roundFromAllies, ROUND_PICKS, vulnerability, type Round, type RoundResult } from "./recommender/rounds";
 import { buildProfile, damageProfile, powerCurve, type DamageProfile, type HeroProfile, type PowerCurve } from "./recommender/roles";
 import { mergeWeights, type DeepPartial, type Weights } from "./recommender/weights";
@@ -59,6 +60,8 @@ export interface DotaCoachOptions {
   storage: Storage;
   fetch: FetchLike;
   openDotaApiKey?: string;
+  /** Token de STRATZ (opcional): da en qué posición 1-5 se juega cada héroe. Sin él se usan los roles. */
+  stratzApiToken?: string;
   /** Tu Steam account ID (32 bits), para review_match y "Mis partidas". */
   accountId?: number;
   /** Tu pool de héroes por defecto (si una consulta no indica uno). */
@@ -74,6 +77,7 @@ const HOUR = 3600_000;
 const TTL = {
   heroStats: 6 * HOUR,
   matchups: 24 * HOUR,
+  positions: 24 * HOUR,
   itemPop: 24 * HOUR,
   durations: 24 * HOUR,
   constants: 24 * HOUR,
@@ -115,11 +119,14 @@ export class DotaCoach {
   private readonly provider: StatsProvider;
   private readonly constantsClient: ConstantsClient;
   private readonly valve: ValvePatchClient;
+  private readonly stratz: StratzClient | null;
   private readonly patches: PatchService;
   private readonly now: () => number;
   private constants: Constants | null = null;
   /** Vulnerabilidad por héroe, memorizada en RAM por parche (modo rondas). */
   private vulnCache: { patch: string; map: Map<number, Vulnerability | null> } | null = null;
+  /** Posiciones de STRATZ ya procesadas, memorizadas en RAM por parche. */
+  private sharesCache: { patch: string; fetchedAt: number; shares: PositionShares } | null = null;
 
   constructor(private readonly opts: DotaCoachOptions) {
     this.now = opts.now ?? Date.now;
@@ -133,6 +140,8 @@ export class DotaCoach {
     this.provider = opts.provider ?? new OpenDotaProvider(odHttp, opts.openDotaApiKey);
     this.constantsClient = new ConstantsClient(otherHttp);
     this.valve = new ValvePatchClient(otherHttp);
+    const token = opts.stratzApiToken?.trim();
+    this.stratz = token ? new StratzClient(new HttpClient({ fetch: opts.fetch, minIntervalMs: 100, ...h }), token) : null;
     this.patches = new PatchService(opts.storage, this.valve, { now: this.now });
   }
 
@@ -218,6 +227,29 @@ export class DotaCoach {
   }
   private itemPopularity(id: number, patch: string, mc: MetaCollector) {
     return this.get<ItemPopularity>(`od:itemPop:${id}`, patch, TTL.itemPop, () => this.provider.getItemPopularity(id), "la popularidad de ítems", mc);
+  }
+
+  /**
+   * Cuánto se juega cada héroe en cada posición (STRATZ). Devuelve undefined si no hay
+   * token o la API falla: entonces positionFit usa los roles + data/positions.json.
+   */
+  private async positionShares(patch: string, mc: MetaCollector): Promise<PositionShares | undefined> {
+    if (!this.stratz) {
+      mc.warnings.add("Sin token de STRATZ, la posición de cada héroe se estima con sus roles (menos preciso). Agrégalo en Ajustes o en config.json (stratzApiToken).");
+      return undefined;
+    }
+    const cached = this.sharesCache;
+    if (cached?.patch === patch && this.now() - cached.fetchedAt < TTL.positions) return cached.shares;
+    const stratz = this.stratz;
+    try {
+      const rows = await this.get("stratz:positions", patch, TTL.positions, () => stratz.heroPositions(), "las posiciones de STRATZ", mc);
+      const shares = buildPositionShares(rows, this.weights);
+      this.sharesCache = { patch, fetchedAt: this.now(), shares };
+      return shares;
+    } catch {
+      mc.warnings.add("No pude obtener de STRATZ en qué posición se juega cada héroe: uso sus roles (menos preciso).");
+      return undefined;
+    }
   }
 
   private resolveMany(index: HeroIndex, names: string[] = []): HeroInfo[] {
@@ -375,6 +407,7 @@ export class DotaCoach {
     const stats = new Map(rows.map((r) => [r.id, { winrate: r.pub_pick ? r.pub_win / r.pub_pick : 0.5, games: r.pub_pick }]));
     const enemyMatchups = new Map<number, MatchupRow[]>();
     for (const e of enemies) enemyMatchups.set(e.id, await this.matchups(e.id, state.patch, mc));
+    const positionShares = args.position ? await this.positionShares(state.patch, mc) : undefined;
 
     const recs: Recommendation[] = recommendPick({
       profiles: c.profiles,
@@ -383,6 +416,7 @@ export class DotaCoach {
       allies: allies.map((h) => h.id),
       enemies: enemies.map((h) => h.id),
       position: args.position,
+      positionShares,
       pool: pool.map((h) => h.id),
       weights: this.weights,
       limit: args.limit ?? 5,
@@ -434,6 +468,7 @@ export class DotaCoach {
     const stats = new Map(rows.map((r) => [r.id, { winrate: r.pub_pick ? r.pub_win / r.pub_pick : 0.5, games: r.pub_pick }]));
     const enemyMatchups = new Map<number, MatchupRow[]>();
     for (const e of enemies) enemyMatchups.set(e.id, await this.matchups(e.id, state.patch, mc));
+    const positionShares = await this.positionShares(state.patch, mc);
 
     // Seguridad: hace falta la vulnerabilidad de cada candidato (sus propios matchups).
     let safety: Map<number, Vulnerability> | undefined;
@@ -441,7 +476,7 @@ export class DotaCoach {
       if (this.vulnCache?.patch !== state.patch) this.vulnCache = { patch: state.patch, map: new Map() };
       const taken = new Set([...allies, ...enemies].map((h) => h.id));
       const candidates = c.profiles.filter(
-        (p) => !taken.has(p.hero.id) && positions.some((pos) => positionFit(p.hero, pos) > 0),
+        (p) => !taken.has(p.hero.id) && positions.some((pos) => positionFit(p.hero, pos, positionShares, this.weights) > 0),
       );
       const missing = candidates.filter((p) => !this.vulnCache!.map.has(p.hero.id));
       if (missing.length > 30 && !this.opts.openDotaApiKey) {
@@ -469,6 +504,7 @@ export class DotaCoach {
       positions,
       round,
       safety,
+      positionShares,
       limit: args.limit ?? 5,
     });
     if (round < 3 && enemies.length === 0) mc.warnings.add("Aún no hay picks rivales revelados: la recomendación prioriza héroes seguros y fuertes en el meta.");

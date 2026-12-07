@@ -19,6 +19,7 @@ async function main() {
     storage,
     fetch: (url, init) => fetch(url, init),
     openDotaApiKey: config.openDotaApiKey,
+    stratzApiToken: config.stratzApiToken,
     accountId: config.accountId,
     pool: config.pool,
     weights: config.weights,
@@ -36,7 +37,7 @@ async function main() {
   await server.connect(new StdioServerTransport());
   console.error(
     `[dota-coach] servidor MCP listo · base de datos: ${config.dbPath} · ` +
-      `API key de OpenDota: ${config.openDotaApiKey ? "sí" : "no"} · account ID: ${config.accountId ?? "sin configurar"}`,
+      `API key de OpenDota: ${config.openDotaApiKey ? "sí" : "no"} · token de STRATZ: ${config.stratzApiToken ? "sí" : "no"} · account ID: ${config.accountId ?? "sin configurar"}`,
   );
 
   // Comprueba el parche al arrancar, en segundo plano (no bloquea la conexión).

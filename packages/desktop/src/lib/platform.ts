@@ -10,6 +10,7 @@ export interface AppConfig {
   configPath: string;
   dbPath: string;
   openDotaApiKey: string | null;
+  stratzApiToken: string | null;
   accountId: number | null;
   pool: string[];
 }
@@ -24,6 +25,7 @@ export interface Platform {
 /** En modo navegador, reescribe las URLs externas al proxy de Vite (ver vite.config.ts). */
 const PROXIES: [string, string][] = [
   ["https://api.opendota.com", "/proxy/opendota"],
+  ["https://api.stratz.com", "/proxy/stratz"],
   ["https://raw.githubusercontent.com", "/proxy/github"],
   ["https://www.dota2.com", "/proxy/valve"],
 ];
@@ -40,6 +42,7 @@ export async function createPlatform(): Promise<Platform> {
       storage,
       fetch: (url, init) => tauriFetch(url, init),
       openDotaApiKey: config.openDotaApiKey ?? undefined,
+      stratzApiToken: config.stratzApiToken ?? undefined,
       accountId: config.accountId ?? undefined,
       pool: config.pool,
     });
@@ -51,6 +54,8 @@ export async function createPlatform(): Promise<Platform> {
     storage: new MemoryStorage(),
     fetch: proxyFetch,
     httpOptions: __PROXY_HAS_OPENDOTA_KEY__ ? { minIntervalMs: 50 } : undefined,
+    // El proxy agrega el token real del lado del servidor; aquí basta con que haya uno.
+    stratzApiToken: __PROXY_HAS_STRATZ_TOKEN__ ? "proxy" : undefined,
   });
   return { coach, config: null, mode: "browser" };
 }
@@ -60,6 +65,7 @@ export interface ConfigChanges {
   accountId?: number | null;
   pool?: string[] | null;
   openDotaApiKey?: string | null;
+  stratzApiToken?: string | null;
 }
 
 /** Guarda en config.json (vía Rust). Solo existe en la app de escritorio. */

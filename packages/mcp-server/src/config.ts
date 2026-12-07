@@ -25,6 +25,7 @@ export function dataDir(): string {
 
 interface FileConfig {
   openDotaApiKey?: string;
+  stratzApiToken?: string;
   pool?: string[];
   accountId?: number | string;
   dbPath?: string;
@@ -56,6 +57,7 @@ export function loadConfig() {
     configPath,
     dbPath: process.env.DOTA_COACH_DB?.trim() || file.dbPath || join(dataDir(), "cache.db"),
     openDotaApiKey: process.env.OPENDOTA_API_KEY?.trim() || file.openDotaApiKey?.trim() || undefined,
+    stratzApiToken: process.env.STRATZ_API_TOKEN?.trim() || file.stratzApiToken?.trim() || undefined,
     accountId,
     pool: Array.isArray(file.pool) ? file.pool.filter((x): x is string => typeof x === "string") : [],
     weights,

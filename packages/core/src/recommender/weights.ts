@@ -12,6 +12,7 @@ export function mergeWeights(partial?: DeepPartial<Weights>): Weights {
     ...partial,
     score: { ...DEFAULT_WEIGHTS.score, ...partial.score },
     lowSample: { ...DEFAULT_WEIGHTS.lowSample, ...partial.lowSample },
+    positions: { ...DEFAULT_WEIGHTS.positions, ...partial.positions },
     powerCurve: { ...DEFAULT_WEIGHTS.powerCurve, ...partial.powerCurve },
     functionImportance: { ...DEFAULT_WEIGHTS.functionImportance, ...partial.functionImportance },
     rounds: {

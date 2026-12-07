@@ -1,0 +1,9 @@
+{
+  "_comment": "Respaldo cuando no hay datos de STRATZ (sin token o con la API caída). Corrige el encaje por posición que sale de los roles de dotaconstants para héroes con roles engañosos. Formato: nombre interno (sin 'npc_dota_hero_') -> { posición: encaje de 0 a 1 }. 0 = no se recomienda en esa posición. Las posiciones que no aparecen usan los roles.",
+  "skeleton_king": { "4": 0, "5": 0 },
+  "alchemist": { "4": 0, "5": 0 },
+  "naga_siren": { "4": 0.3, "5": 0.3 },
+  "kunkka": { "4": 0.3, "5": 0 },
+  "leshrac": { "4": 0.3, "5": 0 },
+  "lina": { "4": 0.5, "5": 0.3 }
+}

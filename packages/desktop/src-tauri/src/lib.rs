@@ -3,7 +3,7 @@
 //! Casi toda la lógica vive en TypeScript (packages/core), que corre dentro de la
 //! ventana. Rust solo aporta:
 //!  - el plugin SQL (acceso al mismo cache.db que usa el servidor MCP),
-//!  - el plugin HTTP (peticiones a OpenDota/GitHub/Valve sin restricciones CORS),
+//!  - el plugin HTTP (peticiones a OpenDota/STRATZ/GitHub/Valve sin restricciones CORS),
 //!  - el plugin opener (abrir enlaces en tu navegador),
 //!  - los comandos `load_config` y `save_config`, que leen y guardan la configuración compartida.
 
@@ -21,6 +21,7 @@ struct AppConfig {
     config_path: String,
     db_path: String,
     open_dota_api_key: Option<String>,
+    stratz_api_token: Option<String>,
     account_id: Option<u64>,
     pool: Vec<String>,
 }
@@ -47,6 +48,14 @@ fn read_json(path: &PathBuf) -> Result<Value, String> {
     }
 }
 
+/// Texto no vacío de config.json (sin espacios alrededor).
+fn string_key(json: &Value, key: &str) -> Option<String> {
+    json.get(key)
+        .and_then(Value::as_str)
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
 #[tauri::command]
 fn load_config(app: tauri::AppHandle) -> Result<AppConfig, String> {
     let dir = data_dir(&app)?;
@@ -69,11 +78,8 @@ fn load_config(app: tauri::AppHandle) -> Result<AppConfig, String> {
         data_dir: dir.display().to_string(),
         config_path: config_path.display().to_string(),
         db_path: db_path.display().to_string(),
-        open_dota_api_key: json
-            .get("openDotaApiKey")
-            .and_then(Value::as_str)
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty()),
+        open_dota_api_key: string_key(&json, "openDotaApiKey"),
+        stratz_api_token: string_key(&json, "stratzApiToken"),
         account_id,
         pool: json
             .get("pool")
@@ -87,7 +93,7 @@ fn load_config(app: tauri::AppHandle) -> Result<AppConfig, String> {
 /// del archivo (por ejemplo, dbPath). Un valor null borra la clave.
 #[tauri::command]
 fn save_config(app: tauri::AppHandle, changes: Value) -> Result<AppConfig, String> {
-    const ALLOWED: [&str; 3] = ["openDotaApiKey", "accountId", "pool"];
+    const ALLOWED: [&str; 4] = ["openDotaApiKey", "stratzApiToken", "accountId", "pool"];
     let dir = data_dir(&app)?;
     std::fs::create_dir_all(&dir).map_err(|e| format!("No pude crear {}: {e}", dir.display()))?;
     let config_path = dir.join("config.json");

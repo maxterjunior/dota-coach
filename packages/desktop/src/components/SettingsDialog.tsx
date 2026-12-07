@@ -14,13 +14,14 @@ interface Props {
 }
 
 /**
- * Ajustes: Steam account ID, pool de héroes y API key de OpenDota. Se guardan en el
+ * Ajustes: Steam account ID, pool de héroes, API key de OpenDota y token de STRATZ. Se guardan en el
  * config.json compartido con el servidor MCP (que los lee al arrancar).
  */
 export function SettingsDialog({ open, onOpenChange, config, heroes, onSave }: Props) {
   const [account, setAccount] = useState("");
   const [pool, setPool] = useState<string[]>([]);
   const [apiKey, setApiKey] = useState("");
+  const [stratzToken, setStratzToken] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -29,6 +30,7 @@ export function SettingsDialog({ open, onOpenChange, config, heroes, onSave }: P
     setAccount(config?.accountId ? String(config.accountId) : "");
     setPool(config?.pool ?? []);
     setApiKey("");
+    setStratzToken("");
     setError(null);
   }, [open, config]);
 
@@ -46,6 +48,7 @@ export function SettingsDialog({ open, onOpenChange, config, heroes, onSave }: P
     try {
       const changes: ConfigChanges = { accountId: parsed, pool: poolHeroes.map((h) => h.name) };
       if (apiKey.trim()) changes.openDotaApiKey = apiKey.trim();
+      if (stratzToken.trim()) changes.stratzApiToken = stratzToken.trim();
       await onSave(changes);
       onOpenChange(false);
     } catch (e) {
@@ -124,6 +127,21 @@ export function SettingsDialog({ open, onOpenChange, config, heroes, onSave }: P
               autoComplete="off"
               className="h-9 w-full rounded-md bg-ink-900 px-3 text-sm ring-1 ring-ink-600 outline-none focus:ring-gold"
             />
+          </label>
+
+          <label className="block space-y-1">
+            <span className="text-xs font-semibold tracking-wider text-ink-200 uppercase">Token de STRATZ</span>
+            <input
+              type="password"
+              value={stratzToken}
+              onChange={(e) => setStratzToken(e.target.value)}
+              placeholder={config?.stratzApiToken ? "Configurado (escribe para reemplazarlo)" : "Opcional"}
+              autoComplete="off"
+              className="h-9 w-full rounded-md bg-ink-900 px-3 text-sm ring-1 ring-ink-600 outline-none focus:ring-gold"
+            />
+            <span className="block text-[11px] text-ink-500">
+              Gratis en stratz.com/api. Sirve para saber en qué posición (1-5) se juega cada héroe; sin él se estima con sus roles.
+            </span>
           </label>
 
           {error && <p className="rounded bg-dire-dim/60 px-3 py-2 text-xs text-dire">{error}</p>}

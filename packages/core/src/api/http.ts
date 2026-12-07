@@ -25,6 +25,12 @@ export interface HttpClientOptions {
   sleep?: (ms: number) => Promise<void>;
 }
 
+interface RequestOptions {
+  method: "GET" | "POST";
+  body?: string;
+  headers?: Record<string, string>;
+}
+
 const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 export class HttpClient {
@@ -45,21 +51,29 @@ export class HttpClient {
 
   /** GET que devuelve JSON. Las peticiones se ejecutan en serie respetando el ritmo. */
   getJson<T>(url: string): Promise<T> {
-    const run = () => this.withRetries<T>(url, "GET");
+    const run = () => this.withRetries<T>(url, { method: "GET" });
     const p = this.queue.then(run, run);
     this.queue = p.catch(() => undefined);
     return p;
   }
 
-  /** POST sin cuerpo (lo usa OpenDota para pedir el parseo de una partida). */
-  postJson<T>(url: string): Promise<T> {
-    const run = () => this.withRetries<T>(url, "POST");
+  /**
+   * POST que devuelve JSON. Sin cuerpo lo usa OpenDota para pedir el parseo de una partida;
+   * con cuerpo JSON y cabeceras, las consultas GraphQL de STRATZ.
+   */
+  postJson<T>(url: string, body?: unknown, headers?: Record<string, string>): Promise<T> {
+    const init: RequestOptions = { method: "POST", headers };
+    if (body !== undefined) {
+      init.body = JSON.stringify(body);
+      init.headers = { "content-type": "application/json", ...headers };
+    }
+    const run = () => this.withRetries<T>(url, init);
     const p = this.queue.then(run, run);
     this.queue = p.catch(() => undefined);
     return p;
   }
 
-  private async withRetries<T>(url: string, method: string): Promise<T> {
+  private async withRetries<T>(url: string, init: RequestOptions): Promise<T> {
     let lastError: unknown;
     for (let attempt = 0; attempt <= this.o.retries; attempt++) {
       const wait = this.lastRequestAt + this.o.minIntervalMs - Date.now();
@@ -67,7 +81,7 @@ export class HttpClient {
       this.lastRequestAt = Date.now();
 
       try {
-        const res = await this.fetchWithTimeout(url, method);
+        const res = await this.fetchWithTimeout(url, init);
         if (res.ok) return (await res.json()) as T;
         lastError = new HttpError(res.status, url);
         // 4xx distintos de 429 no se arreglan reintentando.
@@ -92,11 +106,16 @@ export class HttpClient {
     return exp + Math.random() * exp * 0.3;
   }
 
-  private async fetchWithTimeout(url: string, method: string): Promise<Response> {
+  private async fetchWithTimeout(url: string, init: RequestOptions): Promise<Response> {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), this.o.timeoutMs);
     try {
-      return await this.o.fetch(url, { method, signal: ctrl.signal, headers: { accept: "application/json" } });
+      return await this.o.fetch(url, {
+        method: init.method,
+        body: init.body,
+        signal: ctrl.signal,
+        headers: { accept: "application/json", ...init.headers },
+      });
     } finally {
       clearTimeout(timer);
     }

@@ -50,7 +50,7 @@ pnpm install
 | `pnpm typecheck` | Solo revisión de tipos de TypeScript. |
 | `pnpm --filter @dota-coach/mcp-server smoke` | Prueba de punta a punta: compila, arranca el servidor como lo haría Claude Code y llama a cada herramienta con datos reales (usa una base de datos temporal). |
 | `pnpm dev:desktop` | Abre la app de escritorio en modo desarrollo (Tauri + Vite, con recarga en caliente). La primera vez compila Rust y tarda unos minutos. |
-| `pnpm dev:web` | Solo la interfaz en el navegador (http://localhost:1420), sin Rust. Usa caché en memoria. Si `config.json` tiene la API key, el proxy de Vite la agrega del lado del servidor, así que nunca llega al navegador. Sirve para trabajar en el diseño rápido. |
+| `pnpm dev:web` | Solo la interfaz en el navegador (http://localhost:1420), sin Rust. Usa caché en memoria. Si `config.json` tiene la API key de OpenDota o el token de STRATZ, el proxy de Vite los agrega del lado del servidor, así que nunca llega al navegador. Sirve para trabajar en el diseño rápido. |
 | `pnpm --filter @dota-coach/desktop build:app` | Genera el instalador de la app (`packages/desktop/src-tauri/target/release/bundle/`). |
 
 ## Estructura
@@ -58,7 +58,7 @@ pnpm install
 ```
 packages/
   core/         Lógica compartida, sin dependencias de Node ni del navegador
-    src/api/        Clientes: OpenDota, dotaconstants, notas de parche de Valve; HTTP con reintentos
+    src/api/        Clientes: OpenDota, STRATZ (posiciones), dotaconstants, notas de parche de Valve; HTTP con reintentos
     src/storage/    Interfaz Storage + adaptador en memoria
     src/cache.ts    Caché con respaldo: si la API falla, usa lo guardado y avisa
     src/patch.ts    Detección de parche nuevo (cada 6 h como máximo) y clasificación buff/nerf
@@ -67,7 +67,7 @@ packages/
     src/build.ts    Sugerencia de build + ítems situacionales
     src/review.ts   Revisión post-partida
     src/coach.ts    Fachada DotaCoach: lo único que usan el servidor MCP y la app
-    src/data/       Listas editables: alias, salvadas, reglas de ítems situacionales
+    src/data/       Listas editables: alias, salvadas, reglas de ítems situacionales, posiciones de respaldo
   mcp-server/   Servidor MCP (stdio) + adaptador SQLite para Node
   desktop/      App de escritorio: Tauri 2 + React + Vite + Base UI + Tailwind
     src/lib/        platform.ts (arranca DotaCoach), tauriStorage.ts (SQLite vía plugin), estado del draft
@@ -143,18 +143,20 @@ El servidor busca un archivo **`config.json`** en la carpeta de datos del usuari
 ```json
 {
   "openDotaApiKey": "tu-key-de-opendota",
+  "stratzApiToken": "tu-token-de-stratz",
   "accountId": 123456789,
   "pool": ["Puck", "Lina", "Invoker"]
 }
 ```
 
 - `openDotaApiKey` (opcional): sin key, OpenDota permite 60 peticiones por minuto y unas 3000 al día. Con key el límite es mucho mayor y las consultas van más rápido. Este archivo está **fuera del repositorio**, así que la key no se sube a git.
+- `stratzApiToken` (opcional): token gratis de [STRATZ](https://stratz.com/api). Con él, el recomendador sabe en qué posición (1-5) se juega de verdad cada héroe (OpenDota solo distingue carriles). Sin él se usan los roles de dotaconstants, corregidos con `packages/core/src/data/positions.json` (por ejemplo, para que no recomiende a Wraith King de pos 5). Los umbrales están en `weights.json` → `positions`.
 - `pool` (opcional): héroes que sabes jugar. Reciben un bonus en las recomendaciones, tanto en la app como en el servidor MCP.
 - `accountId` (opcional): tu Steam account ID de 32 bits, que es el número que aparece en tu perfil de OpenDota (`opendota.com/players/<número>`). `review_match` y la pantalla Mis partidas lo usan para saber qué jugador revisar.
 
 Lo más cómodo es editar todo esto desde **Ajustes** en la app de escritorio, que conserva el resto del archivo (por ejemplo, `dbPath`).
 
-También se pueden usar variables de entorno, que tienen prioridad sobre el archivo: `OPENDOTA_API_KEY`, `DOTA_ACCOUNT_ID`, `DOTA_COACH_DB` (ruta de la base de datos) y `DOTA_COACH_WEIGHTS` (ruta a un JSON de pesos).
+También se pueden usar variables de entorno, que tienen prioridad sobre el archivo: `OPENDOTA_API_KEY`, `STRATZ_API_TOKEN`, `DOTA_ACCOUNT_ID`, `DOTA_COACH_DB` (ruta de la base de datos) y `DOTA_COACH_WEIGHTS` (ruta a un JSON de pesos).
 
 ### Caché
 
