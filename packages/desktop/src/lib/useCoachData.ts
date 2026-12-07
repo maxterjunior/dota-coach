@@ -8,7 +8,7 @@ import {
   type ResultMeta,
   type RoundResult,
 } from "@dota-coach/core";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { DraftMode } from "./useDraft";
 
 /** Carga la lista de héroes una vez. */
@@ -16,7 +16,9 @@ export function useHeroes(coach: DotaCoach) {
   const [heroes, setHeroes] = useState<HeroInfo[] | null>(null);
   const [meta, setMeta] = useState<ResultMeta | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
+    setError(null);
     coach.listHeroes().then(
       (r) => {
         setHeroes(r.data);
@@ -24,8 +26,24 @@ export function useHeroes(coach: DotaCoach) {
       },
       (e) => setError(e instanceof Error ? e.message : String(e)),
     );
-  }, [coach]);
-  return { heroes, meta, error };
+  }, [coach, attempt]);
+  const retry = useCallback(() => setAttempt((n) => n + 1), []);
+  return { heroes, meta, error, retry };
+}
+
+/** Si el sistema dice que no hay red. Se actualiza al conectarse o desconectarse. */
+export function useOnline(): boolean {
+  const [online, setOnline] = useState(() => navigator.onLine);
+  useEffect(() => {
+    const update = () => setOnline(navigator.onLine);
+    window.addEventListener("online", update);
+    window.addEventListener("offline", update);
+    return () => {
+      window.removeEventListener("online", update);
+      window.removeEventListener("offline", update);
+    };
+  }, []);
+  return online;
 }
 
 export interface Insights {

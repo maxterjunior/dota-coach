@@ -5,6 +5,7 @@
 //!  - el plugin SQL (acceso al mismo cache.db que usa el servidor MCP),
 //!  - el plugin HTTP (peticiones a OpenDota/STRATZ/GitHub/Valve sin restricciones CORS),
 //!  - el plugin opener (abrir enlaces en tu navegador),
+//!  - los plugins updater y process (buscar, instalar la versión nueva y reiniciar),
 //!  - los comandos `load_config` y `save_config`, que leen y guardan la configuración compartida.
 
 use serde::Serialize;
@@ -118,6 +119,8 @@ pub fn run() {
         .plugin(tauri_plugin_sql::Builder::new().build())
         .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .invoke_handler(tauri::generate_handler![load_config, save_config])
         .run(tauri::generate_context!())
         .expect("error al iniciar la app de Tauri");
