@@ -64,7 +64,9 @@ export class DataCache {
           warning: `No se pudo actualizar ${label} (${reason}). Uso datos guardados del ${date} UTC (parche ${cached.patch}); pueden estar desactualizados.`,
         };
       }
-      throw new DataUnavailableError(`No se pudo obtener ${label} y no hay copia en caché: ${reason}`);
+      throw new DataUnavailableError(
+        `No se pudo obtener ${label}: ${reason}. Todavía no hay una copia guardada; revisa tu conexión y vuelve a intentarlo.`,
+      );
     }
   }
 }

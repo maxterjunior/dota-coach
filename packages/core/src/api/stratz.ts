@@ -15,6 +15,19 @@ export interface HeroPositionRow {
   winCount: number;
 }
 
+/** Cómo le va a `heroId` jugando en el mismo equipo que `withId`. */
+export interface SynergyRow {
+  heroId: number;
+  withId: number;
+  /**
+   * Sinergia de STRATZ en puntos porcentuales: cuánto más (o menos) ganan juntos de lo que
+   * se esperaría por el winrate de cada uno por separado.
+   */
+  synergy: number;
+  matchCount: number;
+  winCount: number;
+}
+
 interface GraphQLResponse<T> {
   data?: T;
   errors?: { message: string }[];
@@ -56,5 +69,20 @@ export class StratzClient {
     return data.heroStats.stats
       .map((r) => ({ heroId: r.heroId, position: POSITIONS.indexOf(r.position as (typeof POSITIONS)[number]) + 1, matchCount: r.matchCount, winCount: r.winCount }))
       .filter((r) => r.position > 0);
+  }
+
+  /** Sinergia de un héroe con cada uno de los demás como aliado (~6 KB). */
+  async heroSynergy(heroId: number): Promise<SynergyRow[]> {
+    if (!Number.isInteger(heroId) || heroId <= 0) throw new DotaCoachError(`Id de héroe inválido: ${heroId}`);
+    const data = await this.query<{
+      heroStats: { matchUp: { with: { heroId2: number; synergy: number; matchCount: number; winCount: number }[] }[] };
+    }>(`{ heroStats { matchUp(heroId: ${heroId}, take: 200) { with { heroId2 synergy matchCount winCount } } } }`);
+    return (data.heroStats.matchUp[0]?.with ?? []).map((r) => ({
+      heroId,
+      withId: r.heroId2,
+      synergy: r.synergy,
+      matchCount: r.matchCount,
+      winCount: r.winCount,
+    }));
   }
 }

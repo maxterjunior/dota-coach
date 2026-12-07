@@ -1,3 +1,4 @@
+import type { SynergyRow } from "../api/stratz";
 import type { MatchupRow } from "../api/types";
 import { DRAFT_FUNCTIONS, FUNCTION_LABELS, positionFit, type DraftFunction, type HeroProfile, type PositionShares } from "./roles";
 import type { Weights } from "./weights";
@@ -13,6 +14,7 @@ import type { Weights } from "./weights";
  *           + w.damageBalance · equilibrio     (tipo de daño que le falta a mi equipo)
  *           + w.pool          · pool           (1 si está en mi pool)
  *           + w.meta          · meta           (winrate general del héroe en el parche)
+ *           + w.synergy       · sinergia       (qué tan bien combina con tus aliados, STRATZ)
  *
  * Los pesos están en weights.json. Cada componente se escala a [-1, 1] o [0, 1]:
  *
@@ -42,11 +44,16 @@ import type { Weights } from "./weights";
  * 5) META. (winrate − 50%) / metaScalePP, limitado a [-1, 1]. Desempata a favor de
  *    héroes fuertes en el parche.
  *
+ * 6) SINERGIA (opcional, con token de STRATZ). Para cada aliado, STRATZ da cuántos puntos
+ *    porcentuales más (o menos) gana el candidato jugando con él de lo esperado por el
+ *    winrate de cada uno. Se encoge según la muestra (n / (n + synergyPriorGames)), se
+ *    promedia entre los aliados (sin datos = 0) y se divide por synergyScalePP.
+ *
  * POSICIÓN. Con `position` solo entran héroes que encajan en ella. Sin `position` pero con
  * `openPositions` (las que tu equipo aún no cubre), entran los que encajan en alguna, y
  * cada recomendación indica la posición libre en la que mejor encaja.
  *
- * Limitación conocida: no hay sinergia entre aliados.
+ * Sin token de STRATZ, la sinergia vale 0 para todos.
  */
 
 export interface RecommendInput {
@@ -73,11 +80,25 @@ export interface RecommendInput {
   safety?: Map<number, Vulnerability>;
   /** Pesos que reemplazan a los de `weights.score` (el modo rondas los cambia por ronda). */
   scoreWeights?: Partial<ScoreWeights>;
+  /** Opcional: allyId → sinergia de ese aliado con cada héroe (STRATZ). Sin esto, la sinergia es 0. */
+  allySynergy?: Map<number, SynergyRow[]>;
   /** Opcional: cuánto se juega cada héroe en cada posición (STRATZ). Sin esto, se usan los roles. */
   positionShares?: PositionShares;
 }
 
 export type ScoreWeights = Weights["score"] & { safety: number };
+
+/** Sinergia ponderada por muestra (fracción, 0.03 = 3 pp) de `candidateId` con el dueño de `allyRows`. */
+export function synergyWith(
+  allyRows: SynergyRow[],
+  candidateId: number,
+  w: Pick<Weights, "synergyPriorGames">,
+): { synergy: number; games: number } | null {
+  const row = allyRows.find((r) => r.withId === candidateId);
+  if (!row || row.matchCount === 0) return null;
+  const shrink = row.matchCount / (row.matchCount + w.synergyPriorGames);
+  return { synergy: (row.synergy / 100) * shrink, games: row.matchCount };
+}
 
 /** Vulnerabilidad de un héroe: media de sus peores matchups (negativa) y quiénes son sus counters. */
 export interface Vulnerability {
@@ -99,7 +120,9 @@ export interface Recommendation {
   score: number;
   /** Posición en la que se recomienda (la pedida, o la libre en la que mejor encaja). */
   position?: number;
-  breakdown: { matchup: number; coverage: number; damageBalance: number; pool: number; meta: number; safety: number };
+  breakdown: { matchup: number; coverage: number; damageBalance: number; pool: number; meta: number; safety: number; synergy: number };
+  /** Aliados con los que combina bien o mal (sinergia ya ponderada por muestra, en fracción). */
+  synergies: { allyId: number; allyName: string; synergy: number; games: number }[];
   covers: DraftFunction[];
   matchups: MatchupDetail[];
   matchupGames: number;
@@ -200,7 +223,17 @@ export function recommendPick(input: RecommendInput): Recommendation[] {
     const st = input.stats.get(id);
     const meta = st ? clamp(((st.winrate - 0.5) * 100) / w.metaScalePP) : 0;
 
-    // 6) Seguridad (modo rondas): menos vulnerable que la mediana ⇒ positivo.
+    // 6) Sinergia con los aliados
+    const synergies: Recommendation["synergies"] = [];
+    for (const allyId of input.allies) {
+      const rows = input.allySynergy?.get(allyId);
+      const syn = rows && synergyWith(rows, id, w);
+      if (syn) synergies.push({ allyId, allyName: byId.get(allyId)?.hero.name ?? `Héroe #${allyId}`, ...syn });
+    }
+    const meanSyn = input.allies.length ? synergies.reduce((a, x) => a + x.synergy, 0) / input.allies.length : 0;
+    const synergy = clamp((meanSyn * 100) / w.synergyScalePP);
+
+    // 7) Seguridad (modo rondas): menos vulnerable que la mediana ⇒ positivo.
     const vuln = s.safety > 0 ? input.safety?.get(id) : undefined;
     const safety = vuln ? clamp(((vuln.value - medianVuln) * 100) / w.safetyScalePP) : 0;
 
@@ -210,6 +243,7 @@ export function recommendPick(input: RecommendInput): Recommendation[] {
         s.damageBalance * damageBalance +
         s.pool * inPool +
         s.meta * meta +
+        s.synergy * synergy +
         s.safety * safety) *
       // Encaje con la posición: los que encajan a medias pierden un poco.
       (fit < 1 && fit > 0 ? 0.9 : 1);
@@ -222,12 +256,17 @@ export function recommendPick(input: RecommendInput): Recommendation[] {
       name: cand.hero.name,
       score: Math.round(score * 100) / 100,
       position,
-      breakdown: { matchup, coverage, damageBalance, pool: inPool, meta, safety },
+      breakdown: { matchup, coverage, damageBalance, pool: inPool, meta, safety, synergy },
+      synergies,
       covers,
       matchups,
       matchupGames,
       lowSample,
-      reasons: [...explain(matchups, covers, imbalance, damageBalance, inPool, st?.winrate), ...explainSafety(safety, vuln)],
+      reasons: [
+        ...explain(matchups, covers, imbalance, damageBalance, inPool, st?.winrate),
+        ...explainSynergy(synergies),
+        ...explainSafety(safety, vuln),
+      ],
     });
   }
 
@@ -245,6 +284,16 @@ function bestFit(hero: HeroProfile["hero"], input: RecommendInput, w: Weights): 
     if (fit > best.fit) best = { fit, position: p };
   }
   return best;
+}
+
+function explainSynergy(synergies: Recommendation["synergies"]): string[] {
+  const sorted = [...synergies].sort((a, b) => b.synergy - a.synergy);
+  const good = sorted.filter((x) => x.synergy >= 0.01).slice(0, 2);
+  const bad = sorted.filter((x) => x.synergy <= -0.015).slice(-1);
+  return [
+    ...good.map((x) => `Combina bien con ${x.allyName} (${pp(x.synergy)} juntos)`),
+    ...bad.map((x) => `Ojo: combina mal con ${x.allyName} (${pp(x.synergy)} juntos)`),
+  ];
 }
 
 function explainSafety(safety: number, vuln?: Vulnerability): string[] {

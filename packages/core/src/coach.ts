@@ -1,7 +1,7 @@
 import { ConstantsClient } from "./api/constants";
 import { HttpClient, type FetchLike } from "./api/http";
 import { OpenDotaProvider } from "./api/opendota";
-import { StratzClient } from "./api/stratz";
+import { StratzClient, type SynergyRow } from "./api/stratz";
 import type {
   ConstAbility,
   ConstHero,
@@ -78,6 +78,7 @@ const TTL = {
   heroStats: 6 * HOUR,
   matchups: 24 * HOUR,
   positions: 24 * HOUR,
+  synergy: 24 * HOUR,
   itemPop: 24 * HOUR,
   durations: 24 * HOUR,
   constants: 24 * HOUR,
@@ -252,6 +253,29 @@ export class DotaCoach {
     }
   }
 
+  /**
+   * Sinergia de cada aliado con el resto de héroes (STRATZ). Sin token o si la API falla,
+   * devuelve undefined y la sinergia no cuenta en el puntaje.
+   */
+  private async allySynergy(allyIds: number[], patch: string, mc: MetaCollector): Promise<Map<number, SynergyRow[]> | undefined> {
+    if (!allyIds.length) return undefined;
+    if (!this.stratz) {
+      mc.warnings.add("Sin token de STRATZ no se tiene en cuenta la sinergia con tus aliados. Agrégalo en Ajustes o en config.json (stratzApiToken).");
+      return undefined;
+    }
+    const stratz = this.stratz;
+    const out = new Map<number, SynergyRow[]>();
+    try {
+      for (const id of allyIds) {
+        out.set(id, await this.get(`stratz:synergy:${id}`, patch, TTL.synergy, () => stratz.heroSynergy(id), "la sinergia de STRATZ", mc));
+      }
+      return out;
+    } catch {
+      mc.warnings.add("No pude obtener de STRATZ la sinergia con tus aliados: no se tiene en cuenta.");
+      return out.size ? out : undefined;
+    }
+  }
+
   private resolveMany(index: HeroIndex, names: string[] = []): HeroInfo[] {
     const out = names.filter((n) => n.trim()).map((n) => index.resolve(n));
     const dup = out.find((h, i) => out.findIndex((x) => x.id === h.id) !== i);
@@ -271,6 +295,21 @@ export class DotaCoach {
     const state = await this.start(mc);
     const c = await this.loadConstants(state.patch, mc);
     return { data: c.index.all(), meta: this.meta(state, mc, null) };
+  }
+
+  /**
+   * Encaje (0-1) de cada héroe en cada posición: heroId → [pos1 … pos5]. Con token de
+   * STRATZ sale de en qué posición se juega de verdad; sin él, de los roles. Sirve para
+   * poner a un aliado en su posición más probable.
+   */
+  async heroPositionFits(): Promise<WithMeta<Record<number, number[]>>> {
+    const mc = new MetaCollector();
+    const state = await this.start(mc);
+    const c = await this.loadConstants(state.patch, mc);
+    const shares = this.stratz ? await this.positionShares(state.patch, mc) : undefined;
+    const data: Record<number, number[]> = {};
+    for (const h of c.index.all()) data[h.id] = [1, 2, 3, 4, 5].map((p) => positionFit(h, p, shares, this.weights));
+    return { data, meta: this.meta(state, mc, null) };
   }
 
   // -------------------------------------------------------------------------
@@ -417,6 +456,7 @@ export class DotaCoach {
     const stats = new Map(rows.map((r) => [r.id, { winrate: r.pub_pick ? r.pub_win / r.pub_pick : 0.5, games: r.pub_pick }]));
     const enemyMatchups = new Map<number, MatchupRow[]>();
     for (const e of enemies) enemyMatchups.set(e.id, await this.matchups(e.id, state.patch, mc));
+    const allySynergy = await this.allySynergy(allies.map((h) => h.id), state.patch, mc);
     const usesPositions = !!args.position || (openPositions.length > 0 && openPositions.length < 5);
     const positionShares = usesPositions ? await this.positionShares(state.patch, mc) : undefined;
 
@@ -429,6 +469,7 @@ export class DotaCoach {
       position: args.position,
       openPositions: args.position ? undefined : openPositions,
       positionShares,
+      allySynergy,
       pool: pool.map((h) => h.id),
       weights: this.weights,
       limit: args.limit ?? 5,
@@ -481,6 +522,7 @@ export class DotaCoach {
     const enemyMatchups = new Map<number, MatchupRow[]>();
     for (const e of enemies) enemyMatchups.set(e.id, await this.matchups(e.id, state.patch, mc));
     const positionShares = await this.positionShares(state.patch, mc);
+    const allySynergy = await this.allySynergy(allies.map((h) => h.id), state.patch, mc);
 
     // Seguridad: hace falta la vulnerabilidad de cada candidato (sus propios matchups).
     let safety: Map<number, Vulnerability> | undefined;
@@ -517,6 +559,7 @@ export class DotaCoach {
       round,
       safety,
       positionShares,
+      allySynergy,
       limit: args.limit ?? 5,
     });
     if (round < 3 && enemies.length === 0) mc.warnings.add("Aún no hay picks rivales revelados: la recomendación prioriza héroes seguros y fuertes en el meta.");
@@ -668,6 +711,8 @@ export class DotaCoach {
       try {
         await this.matchups(heroId, state.patch, mc);
         await this.durations(heroId, state.patch, mc);
+        // Sinergia (solo con token): sirve cuando ese héroe sea tu aliado.
+        if (this.stratz) await this.allySynergy([heroId], state.patch, mc);
       } catch {
         failed++;
       }

@@ -64,3 +64,14 @@ describe("prefetchRecentHeroes", () => {
     expect(calls.matchups).toHaveLength(0);
   });
 });
+
+describe("heroPositionFits", () => {
+  it("sin STRATZ usa los roles: Crystal Maiden encaja de support y no de carry", async () => {
+    const { provider } = fakeProvider([], {});
+    const coach = new DotaCoach({ storage: new MemoryStorage(), fetch: fetchStub, provider, httpOptions: { minIntervalMs: 0 } });
+    const { data } = await coach.heroPositionFits();
+    expect(data[5]![0]).toBe(0);
+    expect(data[5]![4]).toBe(1);
+    expect(data[1]![0]).toBe(1);
+  });
+});

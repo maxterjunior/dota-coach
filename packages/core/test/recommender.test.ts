@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { analyzeDraft } from "../src/recommender/analyzeDraft";
-import { matchupAdvantage, recommendPick, type RecommendInput } from "../src/recommender/recommendPick";
+import { matchupAdvantage, recommendPick, synergyWith, type RecommendInput } from "../src/recommender/recommendPick";
 import { buildPositionShares, powerCurve, positionFit, type PowerCurve } from "../src/recommender/roles";
 import type { HeroPositionRow } from "../src/api/stratz";
 import { DEFAULT_WEIGHTS, mergeWeights } from "../src/recommender/weights";
@@ -243,5 +243,35 @@ describe("recommendPick con posiciones libres", () => {
     const recs = recommendPick(input({ position: 1, openPositions: [4, 5] }));
     expect(recs.map((r) => r.heroId)).toContain(1);
     expect(recs.every((r) => r.position === 1)).toBe(true);
+  });
+});
+
+describe("sinergia con aliados (STRATZ)", () => {
+  const syn = (heroId: number, ...r: [number, number, number][]) =>
+    r.map(([withId, synergy, matchCount]) => ({ heroId, withId, synergy, matchCount, winCount: 0 }));
+
+  it("synergyWith encoge la sinergia según la muestra", () => {
+    const s = synergyWith(syn(14, [5, 4, 200]), 5, { synergyPriorGames: 200 })!;
+    expect(s.synergy).toBeCloseTo(0.02, 6); // 4 pp · 200/400
+    expect(synergyWith(syn(14, [5, 4, 200]), 99, { synergyPriorGames: 200 })).toBeNull();
+  });
+
+  it("sube al héroe que combina bien con el aliado y lo explica", () => {
+    // Aliado: Pudge (14). Con Crystal Maiden gana +6 pp; con Lion −4 pp.
+    const allySynergy = new Map([[14, syn(14, [5, 6, 5000], [26, -4, 5000])]]);
+    const base = recommendPick(input({ allies: [14], position: 5 }));
+    const recs = recommendPick(input({ allies: [14], position: 5, allySynergy }));
+    const cm = recs.find((r) => r.heroId === 5)!;
+    const lion = recs.find((r) => r.heroId === 26)!;
+    expect(cm.breakdown.synergy).toBeGreaterThan(0);
+    expect(lion.breakdown.synergy).toBeLessThan(0);
+    expect(cm.score).toBeGreaterThan(base.find((r) => r.heroId === 5)!.score);
+    expect(cm.reasons.some((x) => x.includes("Combina bien con Pudge"))).toBe(true);
+    expect(lion.reasons.some((x) => x.includes("combina mal con Pudge"))).toBe(true);
+  });
+
+  it("sin datos de sinergia, el componente vale 0", () => {
+    const recs = recommendPick(input({ allies: [14] }));
+    expect(recs.every((r) => r.breakdown.synergy === 0 && r.synergies.length === 0)).toBe(true);
   });
 });

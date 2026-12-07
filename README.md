@@ -8,7 +8,19 @@ Se usa desde Claude Code (servidor MCP) y desde una app de escritorio para Windo
 
 ## Descargar
 
-En [Releases](../../releases) está el instalador de la app de escritorio para Windows (`Dota-Coach_x.y.z_x64-setup.exe` o `.msi`). Necesita WebView2, que ya viene con Windows 10/11 actualizado. La app no está firmada, así que Windows SmartScreen puede avisar: «Más información» → «Ejecutar de todas formas».
+En [Releases](../../releases) está el instalador de la app de escritorio para Windows (el `…_x64-setup.exe`, o el `.msi`). Necesita WebView2, que ya viene con Windows 10/11 actualizado. La app no está firmada, así que Windows SmartScreen puede avisar: «Más información» → «Ejecutar de todas formas».
+
+Desde la 0.7.0 la app se **actualiza sola**: al abrirla busca una versión nueva y, si hay, muestra «Actualizar y reiniciar». Las actualizaciones van firmadas y la app verifica la firma antes de instalarlas.
+
+### Primer uso
+
+1. Instala y abre la app. La primera vez descarga los datos del parche (unos segundos).
+2. Abre **Ajustes** (engranaje arriba a la derecha) y completa:
+   - **Steam account ID**: sirve el número de tu perfil de OpenDota, el SteamID64 o el enlace del perfil. Activa «Mis partidas» y la precarga de tus héroes.
+   - **API key de OpenDota** (recomendada): gratis en [opendota.com/api-keys](https://www.opendota.com/api-keys). Sin ella todo va más lento, por el límite de peticiones.
+   - **Token de STRATZ** (recomendado): gratis en [stratz.com/api](https://stratz.com/api). Con él la app sabe en qué posición se juega cada héroe y qué héroes combinan bien entre sí.
+   - **Pool**: los héroes que sabes jugar.
+3. En **Draft**, marca los picks de tu equipo (cada slot es una posición) y del rival (clic derecho). Las recomendaciones aparecen a la derecha.
 
 Para usar el servidor MCP con Claude Code hay que clonar el repositorio y seguir [Instalación](#instalación).
 
@@ -21,7 +33,8 @@ Para usar el servidor MCP con Claude Code hay que clonar el repositorio y seguir
 | 3 | App Tauri: pantalla Draft | ✅ |
 | 3b | Modo rondas (draft 2-2-1 de All Pick) | ✅ |
 | 4 | Pantallas Build, Parche, Mis partidas y Ajustes | ✅ |
-| 5 | Modo integrado (MCP por HTTP desde la app) | solo planificado |
+| 5 | Sinergia (STRATZ), posiciones por slot, actualizaciones automáticas | ✅ |
+| 6 | Modo integrado (MCP por HTTP desde la app) | solo planificado |
 
 ## Requisitos
 
@@ -84,7 +97,7 @@ pnpm dev:desktop
 **Pantalla Draft:**
 
 - **Slots:** 5 aliados (verde) y 5 rivales (rojo). El slot activo brilla; haz clic en un slot para activarlo y pasa el mouse para ver la × que lo vacía.
-- **Posiciones de tu equipo:** cada slot aliado es una posición (Pos 1 carry … Pos 5 hard support). Activa el slot de la posición que va a jugar el aliado y elige al héroe. Para corregirla, usa el selector «P1 · Carry» de la esquina del slot: si la nueva posición ya tenía héroe, se intercambian.
+- **Posiciones de tu equipo:** cada slot aliado es una posición (Pos 1 carry … Pos 5 hard support). Al elegir un aliado, va solo a su posición más probable (Crystal Maiden a pos 5, por ejemplo); si quieres otra, haz clic antes en el slot de esa posición. Para corregirla, usa el selector «P1 · Carry» de la esquina del slot: si la nueva posición ya tenía héroe, se intercambian.
 - **Elegir héroes:**
   - Clic en la grilla: el héroe va al slot activo.
   - Clic derecho: va al rival.
@@ -151,7 +164,7 @@ El servidor busca un archivo **`config.json`** en la carpeta de datos del usuari
 ```
 
 - `openDotaApiKey` (opcional): sin key, OpenDota permite 60 peticiones por minuto y unas 3000 al día. Con key el límite es mucho mayor y las consultas van más rápido. Este archivo está **fuera del repositorio**, así que la key no se sube a git.
-- `stratzApiToken` (opcional): token gratis de [STRATZ](https://stratz.com/api). Con él, el recomendador sabe en qué posición (1-5) se juega de verdad cada héroe (OpenDota solo distingue carriles). Sin él se usan los roles de dotaconstants, corregidos con `packages/core/src/data/positions.json` (por ejemplo, para que no recomiende a Wraith King de pos 5). Los umbrales están en `weights.json` → `positions`.
+- `stratzApiToken` (opcional, recomendado): token gratis de [STRATZ](https://stratz.com/api). Con él, el recomendador sabe en qué posición (1-5) se juega de verdad cada héroe (OpenDota solo distingue carriles) y tiene en cuenta la **sinergia** con tus aliados. Sin él se usan los roles de dotaconstants, corregidos con `packages/core/src/data/positions.json` (por ejemplo, para que no recomiende a Wraith King de pos 5), y la sinergia no cuenta. Los umbrales están en `weights.json` → `positions`, `synergyScalePP` y `synergyPriorGames`.
 - `pool` (opcional): héroes que sabes jugar. Reciben un bonus en las recomendaciones, tanto en la app como en el servidor MCP.
 - `accountId` (opcional): tu Steam account ID de 32 bits, que es el número que aparece en tu perfil de OpenDota (`opendota.com/players/<número>`). `review_match` y la pantalla Mis partidas lo usan para saber qué jugador revisar.
 
@@ -226,16 +239,38 @@ puntaje = matchup · ventaja contra los enemigos (winrate relativo, ponderado po
         + equilibrio de tipo de daño
         + bonus si el héroe está en tu pool
         + meta · winrate general en el parche (desempate)
+        + sinergia · qué tan bien combina con tus aliados (STRATZ, ponderada por muestra)
 ```
+
+Solo entran héroes que encajan en la posición pedida o, si no la indicas, en alguna posición libre de tu equipo (según STRATZ, o los roles sin token).
 
 La explicación detallada está en los comentarios de `packages/core/src/recommender/recommendPick.ts`.
 
 **Limitaciones conocidas:**
 
-- No hay sinergia entre aliados (llegará con STRATZ).
-- La posición se deduce solo de los roles, así que a veces propone héroes poco habituales para esa posición.
+- Sin token de STRATZ no hay sinergia, y la posición se deduce de los roles: a veces propone héroes poco habituales para esa posición.
+- La sinergia es entre cada candidato y tus aliados; en el modo rondas no se mide la sinergia entre los dos héroes de la pareja.
 - Los matchups y los ítems salen de partidas de alto nivel de OpenDota, con muestras chicas por enfrentamiento.
 - El perfil de daño y la clasificación buff/nerf son aproximados.
+
+## Publicar una versión
+
+1. Sube la versión en `packages/*/package.json`, `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json` (y `Cargo.lock`, que se actualiza al compilar).
+2. Haz commit, crea el tag y súbelo: `git tag -a v0.7.0 -m "Dota Coach v0.7.0" && git push origin main v0.7.0`.
+3. El workflow **Release** (`.github/workflows/release.yml`) pasa los tests, compila el instalador en Windows, lo firma para el actualizador y crea un **borrador** de release con los instaladores y `latest.json`.
+4. Escribe las notas en el borrador y publícalo. Desde ese momento, las apps instaladas ofrecen la actualización.
+
+El workflow **CI** pasa el chequeo de tipos y los tests en cada push a `main` y en cada pull request.
+
+**Clave del actualizador.** Las actualizaciones se firman con `~/.tauri/dota-coach.key` (su contraseña está en `dota-coach.key.password`); la clave pública va en `tauri.conf.json`. Para el workflow, guarda el contenido de ambos archivos como secrets del repositorio `TAURI_SIGNING_PRIVATE_KEY` y `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. **Haz una copia de seguridad de la clave**: si se pierde, las apps instaladas no aceptarán actualizaciones nuevas y habrá que reinstalar a mano.
+
+Para compilar firmado en tu PC:
+
+```bash
+TAURI_SIGNING_PRIVATE_KEY="$(cat ~/.tauri/dota-coach.key)" TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$(cat ~/.tauri/dota-coach.key.password)" pnpm --filter @dota-coach/desktop build:app
+```
+
+**Firma del instalador (SmartScreen).** La firma del actualizador no evita el aviso de SmartScreen: para eso hace falta un certificado de firma de código de Windows. Opciones: [SignPath Foundation](https://signpath.org) (gratis para proyectos de código abierto, previa solicitud), [Azure Trusted Signing](https://learn.microsoft.com/azure/trusted-signing/) (de pago, mensual) o un certificado OV/EV de una CA. Con cualquiera, se configura `bundle.windows.signCommand` en `tauri.conf.json` y el workflow firma el instalador.
 
 ## Fuentes de datos
 

@@ -3,7 +3,8 @@ import { DraftScreen } from "./components/DraftScreen";
 import { Header, type Screen } from "./components/Header";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { createPlatform, saveConfig, type ConfigChanges, type Platform } from "./lib/platform";
-import { useHeroes } from "./lib/useCoachData";
+import { UpdateBanner } from "./components/UpdateBanner";
+import { useHeroes, useOnline } from "./lib/useCoachData";
 import { BuildScreen } from "./screens/BuildScreen";
 import { MatchesScreen } from "./screens/MatchesScreen";
 import { PatchScreen } from "./screens/PatchScreen";
@@ -27,7 +28,8 @@ function browserAccount(platform: Platform): number | null {
 }
 
 function Loaded({ platform, onSaveConfig }: { platform: Platform; onSaveConfig: (c: ConfigChanges) => Promise<void> }) {
-  const { heroes, meta, error } = useHeroes(platform.coach);
+  const { heroes, meta, error, retry } = useHeroes(platform.coach);
+  const online = useOnline();
   const [screen, setScreen] = useState<Screen>(initialScreen);
   const [settingsOpen, setSettingsOpen] = useState(() => new URLSearchParams(location.hash.slice(1)).has("ajustes"));
   useEffect(() => localStorage.setItem("dota-coach:screen", screen), [screen]);
@@ -49,11 +51,24 @@ function Loaded({ platform, onSaveConfig }: { platform: Platform; onSaveConfig: 
   return (
     <div className="flex h-full flex-col">
       <Header patch={meta?.patch ?? null} mode={platform.mode} screen={screen} onScreen={setScreen} onSettings={() => setSettingsOpen(true)} />
+      {platform.mode === "tauri" && <UpdateBanner />}
+      {!online && (
+        <div role="status" className="border-b border-ink-700 bg-dire-dim/40 px-5 py-1.5 text-xs text-ink-200">
+          Sin conexión a internet: se usan los datos guardados; lo que no esté en caché no se podrá calcular.
+        </div>
+      )}
       {error ? (
         <Centered>
           <div className="max-w-md space-y-2">
             <p className="text-dire">No pude cargar los datos de los héroes.</p>
             <p className="text-sm">{error}</p>
+            <button
+              type="button"
+              onClick={retry}
+              className="rounded-md px-3 py-1.5 text-xs text-ink-200 ring-1 ring-ink-500 hover:text-white hover:ring-ink-300"
+            >
+              Reintentar
+            </button>
           </div>
         </Centered>
       ) : !heroes ? (
