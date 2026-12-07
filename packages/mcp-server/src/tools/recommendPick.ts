@@ -8,7 +8,7 @@ export const registerRecommendPick: Register = (server, coach) => {
     {
       title: "Recomendar pick",
       description:
-        "Top de héroes para elegir en el draft con su puntaje y el motivo. Puntaje = ventaja de matchup contra los enemigos (ponderada por muestra) + cobertura de funciones que le faltan al equipo + equilibrio de tipo de daño + bonus por pool + meta. Uso previo a la partida (draft), no en vivo.",
+        "Top de héroes para elegir en el draft con su puntaje y el motivo. Puntaje = ventaja de matchup contra los enemigos (ponderada por muestra) + cobertura de funciones que le faltan al equipo + equilibrio de tipo de daño + bonus por pool + meta + sinergia con los aliados (STRATZ). Uso previo a la partida (draft), no en vivo.",
       inputSchema: {
         allies: heroList("Héroes ya elegidos por tu equipo"),
         enemies: heroList("Héroes ya elegidos por el rival"),
@@ -35,7 +35,7 @@ export const registerRecommendPick: Register = (server, coach) => {
           return [
             `${i + 1}. **${r.name}**${!d.position && r.position ? ` (pos ${r.position})` : ""} — puntaje ${r.score.toFixed(2)}${r.lowSample ? " (muestra baja)" : ""}`,
             ...r.reasons.map((x) => `   - ${x}`),
-            `   - _Desglose: matchup ${b.matchup.toFixed(2)} · cobertura ${b.coverage.toFixed(2)} · daño ${b.damageBalance.toFixed(2)} · pool ${b.pool} · meta ${b.meta.toFixed(2)}_`,
+            `   - _Desglose: matchup ${b.matchup.toFixed(2)} · cobertura ${b.coverage.toFixed(2)} · daño ${b.damageBalance.toFixed(2)} · pool ${b.pool} · meta ${b.meta.toFixed(2)} · sinergia ${b.synergy.toFixed(2)}_`,
           ].join("\n");
         });
         if (!body.length) body.push("No encontré héroes que encajen con esa posición y draft.");

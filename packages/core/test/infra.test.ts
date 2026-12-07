@@ -135,6 +135,19 @@ describe("StratzClient", () => {
     const http = new HttpClient({ fetch: async () => json({ errors: [{ message: "bad token" }] }), minIntervalMs: 0, sleep: noSleep });
     await expect(new StratzClient(http, "tok").heroPositions()).rejects.toThrow(/bad token/);
   });
+  it("traduce la sinergia de un héroe con sus aliados", async () => {
+    let body = "";
+    const http = new HttpClient({
+      fetch: async (_url, init) => {
+        body = init!.body as string;
+        return json({ data: { heroStats: { matchUp: [{ with: [{ heroId2: 80, synergy: 4.2, matchCount: 650, winCount: 360 }] }] } } });
+      },
+      minIntervalMs: 0,
+      sleep: noSleep,
+    });
+    expect(await new StratzClient(http, "tok").heroSynergy(5)).toEqual([{ heroId: 5, withId: 80, synergy: 4.2, matchCount: 650, winCount: 360 }]);
+    expect(JSON.parse(body).query).toContain("matchUp(heroId: 5");
+  });
 });
 
 describe("PatchService", () => {
