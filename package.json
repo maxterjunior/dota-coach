@@ -1,0 +1,21 @@
+{
+  "name": "dota-coach",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.30.2",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "dev:mcp": "pnpm --filter @dota-coach/mcp-server dev",
+    "dev:desktop": "node -e \"console.log('La app de escritorio llega en la fase 3.')\"",
+    "test": "pnpm -r test",
+    "typecheck": "pnpm -r typecheck",
+    "build": "pnpm -r build"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

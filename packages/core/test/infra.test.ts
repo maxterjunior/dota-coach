@@ -1,0 +1,126 @@
+import { describe, expect, it } from "vitest";
+import { HttpClient } from "../src/api/http";
+import { ValvePatchClient } from "../src/api/valvePatches";
+import { DataCache } from "../src/cache";
+import { DataUnavailableError, HeroNotFoundError } from "../src/errors";
+import { HeroIndex } from "../src/heroes";
+import { classifyNote, PatchService } from "../src/patch";
+import { MemoryStorage } from "../src/storage/memory";
+import { ANY_PATCH } from "../src/storage/Storage";
+import { HEROES } from "./helpers";
+
+const noSleep = async () => {};
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+
+describe("HeroIndex", () => {
+  const idx = new HeroIndex(Object.values(HEROES), { wr: "antimage", jug: "juggernaut" });
+  it("resuelve nombre, nombre interno, alias de dotaconstants y alias propios", () => {
+    expect(idx.resolve("Anti Mage").id).toBe(1);
+    expect(idx.resolve("antimage").id).toBe(1);
+    expect(idx.resolve("AM").id).toBe(1);
+    expect(idx.resolve("cm").id).toBe(5);
+    expect(idx.resolve("jug").id).toBe(8);
+  });
+  it("tolera erratas y prefijos", () => {
+    expect(idx.resolve("pudgee").id).toBe(14);
+    expect(idx.resolve("orac").id).toBe(111);
+  });
+  it("lanza error con sugerencias si no existe", () => {
+    expect(() => idx.resolve("zzzzzz")).toThrow(HeroNotFoundError);
+  });
+});
+
+describe("classifyNote", () => {
+  it("subir daño es buff, subir coste es nerf", () => {
+    expect(classifyNote("Daño aumentado de 100 a 120")).toBe(1);
+    expect(classifyNote("Coste de maná aumentado de 100 a 120")).toBe(-1);
+    expect(classifyNote("Tiempo de reutilización reducido de 20/18/16 a 18/16/14")).toBe(1);
+    expect(classifyNote("Duración reducida de 3s a 2.5s")).toBe(-1);
+    expect(classifyNote("Ahora también afecta a los creeps")).toBe(1);
+  });
+});
+
+describe("DataCache", () => {
+  it("usa la caché si está fresca y avisa si la API falla", async () => {
+    let t = 1000;
+    const storage = new MemoryStorage();
+    const cache = new DataCache(storage, () => t);
+    let calls = 0;
+    const ok = async () => ++calls;
+    expect((await cache.getOrFetch("k", { patch: "7.42", ttlMs: 100, fetcher: ok })).source).toBe("network");
+    expect((await cache.getOrFetch("k", { patch: "7.42", ttlMs: 100, fetcher: ok })).source).toBe("cache");
+    expect(calls).toBe(1);
+
+    t += 500; // caducó
+    const r = await cache.getOrFetch("k", {
+      patch: "7.42",
+      ttlMs: 100,
+      fetcher: async () => {
+        throw new Error("sin red");
+      },
+    });
+    expect(r.stale).toBe(true);
+    expect(r.data).toBe(1);
+    expect(r.warning).toMatch(/desactualizados/);
+  });
+
+  it("sin caché y con la API caída lanza DataUnavailableError", async () => {
+    const cache = new DataCache(new MemoryStorage());
+    await expect(
+      cache.getOrFetch("x", { patch: "p", ttlMs: 1, fetcher: () => Promise.reject(new Error("caída")) }),
+    ).rejects.toBeInstanceOf(DataUnavailableError);
+  });
+});
+
+describe("HttpClient", () => {
+  it("reintenta ante 5xx y luego tiene éxito", async () => {
+    let n = 0;
+    const http = new HttpClient({
+      fetch: async () => (++n < 3 ? json({}, 503) : json({ ok: true })),
+      minIntervalMs: 0,
+      sleep: noSleep,
+    });
+    expect(await http.getJson("u")).toEqual({ ok: true });
+    expect(n).toBe(3);
+  });
+  it("no reintenta un 404", async () => {
+    let n = 0;
+    const http = new HttpClient({ fetch: async () => (n++, json({}, 404)), minIntervalMs: 0, sleep: noSleep });
+    await expect(http.getJson("u")).rejects.toThrow(/404/);
+    expect(n).toBe(1);
+  });
+});
+
+describe("PatchService", () => {
+  const listOf = (...p: [string, number][]) =>
+    json({ success: true, patches: p.map(([patch_number, patch_timestamp]) => ({ patch_number, patch_name: patch_number, patch_timestamp })) });
+
+  it("detecta un parche nuevo, invalida la caché vieja y respeta el intervalo de 6 h", async () => {
+    let t = 0;
+    let latest = "7.42";
+    let calls = 0;
+    const http = new HttpClient({
+      fetch: async () => (calls++, listOf(["7.41", 100], [latest, 200])),
+      minIntervalMs: 0,
+      sleep: noSleep,
+    });
+    const storage = new MemoryStorage();
+    const svc = new PatchService(storage, new ValvePatchClient(http), { now: () => t });
+
+    expect((await svc.ensureCurrent()).patch).toBe("7.42");
+    await storage.set({ key: "od:heroStats", patch: "7.42", fetchedAt: 0, data: 1 });
+    await storage.set({ key: "od:match:1", patch: ANY_PATCH, fetchedAt: 0, data: 1 });
+
+    latest = "7.42a";
+    t += 60_000; // 1 minuto: no vuelve a consultar
+    expect((await svc.ensureCurrent()).patch).toBe("7.42");
+    expect(calls).toBe(1);
+
+    t += 7 * 3600_000; // pasaron 6 h
+    const s = await svc.ensureCurrent();
+    expect(s.patch).toBe("7.42a");
+    expect(s.changed).toBe(true);
+    expect(await storage.get("od:heroStats")).toBeNull();
+    expect(await storage.get("od:match:1")).not.toBeNull(); // las partidas no dependen del parche
+  });
+});

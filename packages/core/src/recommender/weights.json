@@ -1,0 +1,36 @@
+{
+  "_comment": "Pesos y umbrales del recomendador. Cambia estos números para ajustar las recomendaciones; cada componente del puntaje va aproximadamente de -1 a 1 antes de multiplicarse por su peso.",
+  "score": {
+    "matchup": 1.0,
+    "coverage": 1.5,
+    "damageBalance": 0.75,
+    "pool": 1.0,
+    "meta": 0.5
+  },
+  "matchupPriorGames": 40,
+  "matchupScalePP": 5,
+  "metaScalePP": 3,
+  "coverageThreshold": 1,
+  "coverageScale": 3,
+  "functionImportance": {
+    "initiation": 1,
+    "control": 1,
+    "physical": 1,
+    "magical": 1,
+    "sustain": 0.8,
+    "push": 0.5,
+    "waveclear": 0.8
+  },
+  "minMatchupGames": 15,
+  "lowSample": {
+    "heroGames": 2000,
+    "matchupGames": 100,
+    "newPatchDays": 3
+  },
+  "powerCurve": {
+    "earlyMaxSeconds": 1800,
+    "lateMinSeconds": 2400,
+    "threshold": 0.03,
+    "minGames": 100
+  }
+}

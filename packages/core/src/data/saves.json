@@ -1,0 +1,8 @@
+{
+  "_comment": "Héroes con salvadas fuertes para aliados (dotaconstants no tiene un rol para esto). Lista editable a mano.",
+  "heroes": [
+    "abaddon", "oracle", "dazzle", "omniknight", "winter_wyvern", "shadow_demon",
+    "vengefulspirit", "wisp", "treant", "tusk", "pugna", "obsidian_destroyer",
+    "kunkka", "bane", "marci", "snapfire", "chen", "lich"
+  ]
+}

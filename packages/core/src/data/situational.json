@@ -1,0 +1,110 @@
+{
+  "_comment": "Reglas de ítems situacionales según el draft enemigo. 'heroes' usa nombres internos sin 'npc_dota_hero_'. 'for': core | support | any.",
+  "rules": [
+    {
+      "id": "magic_heavy",
+      "when": { "damage": "magical", "minShare": 0.5 },
+      "reason": "El equipo enemigo hace mucho daño mágico",
+      "items": [
+        { "key": "black_king_bar", "for": "core" },
+        { "key": "eternal_shroud", "for": "core" },
+        { "key": "pipe", "for": "support" },
+        { "key": "glimmer_cape", "for": "support" }
+      ]
+    },
+    {
+      "id": "physical_heavy",
+      "when": { "damage": "physical", "minShare": 0.6 },
+      "reason": "El equipo enemigo depende del daño físico",
+      "items": [
+        { "key": "ghost", "for": "support" },
+        { "key": "solar_crest", "for": "support" },
+        { "key": "heavens_halberd", "for": "any" },
+        { "key": "shivas_guard", "for": "core" },
+        { "key": "assault", "for": "core" },
+        { "key": "blade_mail", "for": "core" }
+      ]
+    },
+    {
+      "id": "illusions",
+      "when": { "heroes": ["phantom_lancer", "naga_siren", "terrorblade", "chaos_knight", "meepo", "arc_warden"] },
+      "reason": "Hay héroes de ilusiones o clones",
+      "items": [
+        { "key": "mjollnir", "for": "core" },
+        { "key": "bfury", "for": "core" },
+        { "key": "radiance", "for": "core" },
+        { "key": "shivas_guard", "for": "core" },
+        { "key": "crimson_guard", "for": "any" }
+      ]
+    },
+    {
+      "id": "evasion",
+      "when": { "heroes": ["phantom_assassin", "windrunner", "brewmaster"] },
+      "reason": "Hay héroes con evasión",
+      "items": [
+        { "key": "monkey_king_bar", "for": "core" },
+        { "key": "bloodthorn", "for": "core" }
+      ]
+    },
+    {
+      "id": "invisibility",
+      "when": { "heroes": ["riki", "clinkz", "bounty_hunter", "weaver", "nyx_assassin", "invoker", "mirana", "sand_king"] },
+      "reason": "Hay héroes que se vuelven invisibles",
+      "items": [
+        { "key": "dust", "for": "any" },
+        { "key": "ward_sentry", "for": "support" },
+        { "key": "gem", "for": "any" }
+      ]
+    },
+    {
+      "id": "healing",
+      "when": { "heroes": ["necrolyte", "huskar", "alchemist", "abaddon", "omniknight", "oracle", "dazzle", "witch_doctor", "life_stealer", "slark", "undying", "chen"] },
+      "reason": "Hay mucha curación o regeneración enemiga",
+      "items": [
+        { "key": "spirit_vessel", "for": "any" },
+        { "key": "shivas_guard", "for": "core" }
+      ]
+    },
+    {
+      "id": "dispellable_saves",
+      "when": { "heroes": ["omniknight", "oracle", "abaddon", "dazzle", "winter_wyvern"] },
+      "reason": "Hay salvadas y buffs que se pueden disipar",
+      "items": [
+        { "key": "nullifier", "for": "core" },
+        { "key": "diffusal_blade", "for": "core" }
+      ]
+    },
+    {
+      "id": "silences",
+      "when": { "heroes": ["silencer", "death_prophet", "skywrath_mage", "drow_ranger", "night_stalker", "puck", "riki", "earth_spirit", "doom_bringer"] },
+      "reason": "Hay silencios que te pueden anular",
+      "items": [
+        { "key": "manta", "for": "core" },
+        { "key": "lotus_orb", "for": "any" },
+        { "key": "cyclone", "for": "any" }
+      ]
+    },
+    {
+      "id": "mobile",
+      "when": { "heroes": ["storm_spirit", "queenofpain", "antimage", "ember_spirit", "void_spirit", "puck", "weaver", "phoenix"] },
+      "reason": "Hay héroes muy móviles difíciles de atrapar",
+      "items": [
+        { "key": "orchid", "for": "core" },
+        { "key": "sheepstick", "for": "any" },
+        { "key": "rod_of_atos", "for": "any" },
+        { "key": "abyssal_blade", "for": "core" }
+      ]
+    },
+    {
+      "id": "heavy_control",
+      "when": { "role": "Disabler", "minCount": 3 },
+      "reason": "El equipo enemigo tiene mucho control",
+      "items": [
+        { "key": "black_king_bar", "for": "core" },
+        { "key": "sphere", "for": "core" },
+        { "key": "lotus_orb", "for": "any" },
+        { "key": "force_staff", "for": "support" }
+      ]
+    }
+  ]
+}

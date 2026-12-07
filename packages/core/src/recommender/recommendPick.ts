@@ -1,0 +1,221 @@
+import type { MatchupRow } from "../api/types";
+import { DRAFT_FUNCTIONS, FUNCTION_LABELS, positionFit, type DraftFunction, type HeroProfile } from "./roles";
+import type { Weights } from "./weights";
+
+/**
+ * RECOMENDADOR DE PICKS — versión 1
+ * =================================
+ *
+ * Para cada héroe disponible (no elegido por nadie y compatible con la posición) se calcula:
+ *
+ *   puntaje = w.matchup       · matchup        (ventaja contra los enemigos)
+ *           + w.coverage      · cobertura      (funciones que le faltan a mi equipo)
+ *           + w.damageBalance · equilibrio     (tipo de daño que le falta a mi equipo)
+ *           + w.pool          · pool           (1 si está en mi pool)
+ *           + w.meta          · meta           (winrate general del héroe en el parche)
+ *
+ * Los pesos están en weights.json. Cada componente se escala a [-1, 1] o [0, 1]:
+ *
+ * 1) MATCHUP. En vez de pedir los matchups de los ~125 candidatos, pedimos los de cada
+ *    ENEMIGO (máximo 5 peticiones): la fila "enemigo vs candidato" dice cuántas veces
+ *    ganó el enemigo. La ventaja del candidato contra ese enemigo es:
+ *        ventaja = winrate_base_del_enemigo − winrate_del_enemigo_contra_candidato
+ *    (el winrate base es el promedio del enemigo en todos sus matchups, de la misma
+ *    muestra, para comparar peras con peras).
+ *    Ponderación por muestra: con pocas partidas el número es ruido, así que se
+ *    "encoge" hacia 0:  ventaja · n / (n + matchupPriorGames).
+ *    Se promedia entre todos los enemigos (sin datos = 0), se pasa a puntos porcentuales y se divide por
+ *    matchupScalePP (5 pp de ventaja media ⇒ 1.0).
+ *
+ * 2) COBERTURA. Por cada función (iniciación, control, daño físico/mágico, aguante,
+ *    push, waveclear) se mira cuánto le falta a mi equipo para llegar a
+ *    coverageThreshold. Se suma lo que el candidato tapa de cada falta, multiplicado
+ *    por la importancia de esa función (functionImportance: el push importa menos que
+ *    la iniciación), y se divide por coverageScale (tapar ~3 funciones importantes ⇒ 1.0).
+ *    Así, si al equipo solo le falta algo menor, este término deja de dominar.
+ *
+ * 3) EQUILIBRIO DE DAÑO. Si mi equipo va cargado a un tipo de daño, premia a
+ *    candidatos que aportan el otro (y penaliza a los que cargan aún más el mismo).
+ *
+ * 4) POOL. 1 si el héroe está en mi pool, 0 si no.
+ *
+ * 5) META. (winrate − 50%) / metaScalePP, limitado a [-1, 1]. Desempata a favor de
+ *    héroes fuertes en el parche.
+ *
+ * Limitaciones conocidas: no hay sinergia entre aliados (llegará con STRATZ) y la
+ * posición se deduce solo de los roles.
+ */
+
+export interface RecommendInput {
+  profiles: HeroProfile[];
+  /** heroId → winrate general y partidas jugadas en el parche. */
+  stats: Map<number, { winrate: number; games: number }>;
+  /** enemyId → filas de matchups de ese enemigo. */
+  enemyMatchups: Map<number, MatchupRow[]>;
+  allies: number[];
+  enemies: number[];
+  position?: number;
+  pool?: number[];
+  weights: Weights;
+  limit?: number;
+}
+
+export interface MatchupDetail {
+  enemyId: number;
+  enemyName: string;
+  /** Ventaja ya ponderada por muestra (fracción, 0.03 = 3 pp). */
+  advantage: number;
+  games: number;
+}
+
+export interface Recommendation {
+  heroId: number;
+  name: string;
+  score: number;
+  breakdown: { matchup: number; coverage: number; damageBalance: number; pool: number; meta: number };
+  covers: DraftFunction[];
+  matchups: MatchupDetail[];
+  matchupGames: number;
+  lowSample: boolean;
+  reasons: string[];
+}
+
+const clamp = (x: number, lo = -1, hi = 1) => Math.max(lo, Math.min(hi, x));
+
+/** Ventaja ponderada de `candidateId` contra el enemigo dueño de `enemyRows`. */
+export function matchupAdvantage(
+  enemyRows: MatchupRow[],
+  candidateId: number,
+  w: Pick<Weights, "matchupPriorGames">,
+): { advantage: number; games: number } | null {
+  const row = enemyRows.find((r) => r.hero_id === candidateId);
+  if (!row || row.games_played === 0) return null;
+  let games = 0,
+    wins = 0;
+  for (const r of enemyRows) {
+    games += r.games_played;
+    wins += r.wins;
+  }
+  const baseline = games ? wins / games : 0.5;
+  const raw = baseline - row.wins / row.games_played;
+  const shrink = row.games_played / (row.games_played + w.matchupPriorGames);
+  return { advantage: raw * shrink, games: row.games_played };
+}
+
+export function teamTotals(team: HeroProfile[]): Record<DraftFunction, number> {
+  const t = Object.fromEntries(DRAFT_FUNCTIONS.map((f) => [f, 0])) as Record<DraftFunction, number>;
+  for (const p of team) for (const f of DRAFT_FUNCTIONS) t[f] += p.functions[f];
+  return t;
+}
+
+export function recommendPick(input: RecommendInput): Recommendation[] {
+  const { weights: w } = input;
+  const byId = new Map(input.profiles.map((p) => [p.hero.id, p]));
+  const taken = new Set([...input.allies, ...input.enemies]);
+  const pool = new Set(input.pool ?? []);
+  const allies = input.allies.map((id) => byId.get(id)).filter((p): p is HeroProfile => !!p);
+
+  // Lo que le falta a mi equipo en cada función.
+  const totals = teamTotals(allies);
+  const need = Object.fromEntries(
+    DRAFT_FUNCTIONS.map((f) => [f, Math.max(0, w.coverageThreshold - totals[f])]),
+  ) as Record<DraftFunction, number>;
+
+  // Desbalance de daño del equipo: >0 = cargado a físico, <0 = cargado a mágico.
+  const P = totals.physical,
+    M = totals.magical;
+  const imbalance = allies.length && P + M > 0 ? (P - M) / (P + M) : 0;
+
+  const results: Recommendation[] = [];
+  for (const cand of input.profiles) {
+    const id = cand.hero.id;
+    if (taken.has(id)) continue;
+    const fit = positionFit(cand.hero, input.position);
+    if (fit === 0) continue;
+
+    // 1) Matchup
+    const matchups: MatchupDetail[] = [];
+    for (const enemyId of input.enemies) {
+      const rows = input.enemyMatchups.get(enemyId);
+      const adv = rows && matchupAdvantage(rows, id, w);
+      if (adv && adv.games >= w.minMatchupGames) {
+        const enemyName = byId.get(enemyId)?.hero.name ?? `Héroe #${enemyId}`;
+        matchups.push({ enemyId, enemyName, ...adv });
+      }
+    }
+    // Se promedia sobre TODOS los enemigos: un enemigo sin datos suficientes cuenta como 0,
+    // así un único matchup con pocas partidas no infla el puntaje.
+    const meanAdv = input.enemies.length ? matchups.reduce((s, m) => s + m.advantage, 0) / input.enemies.length : 0;
+    const matchup = clamp((meanAdv * 100) / w.matchupScalePP);
+    const matchupGames = matchups.reduce((s, m) => s + m.games, 0);
+
+    // 2) Cobertura
+    const covers: DraftFunction[] = [];
+    let covered = 0;
+    for (const f of DRAFT_FUNCTIONS) {
+      const c = Math.min(need[f], cand.functions[f]);
+      covered += c * w.functionImportance[f];
+      if (c >= 0.5) covers.push(f);
+    }
+    const coverage = clamp(covered / w.coverageScale, 0, 1);
+
+    // 3) Equilibrio de daño
+    const minority = imbalance > 0 ? cand.functions.magical : cand.functions.physical;
+    const damageBalance = Math.abs(imbalance) * clamp((minority - 0.5) * 2);
+
+    // 4) Pool y 5) meta
+    const inPool = pool.has(id) ? 1 : 0;
+    const st = input.stats.get(id);
+    const meta = st ? clamp(((st.winrate - 0.5) * 100) / w.metaScalePP) : 0;
+
+    const s = w.score;
+    const score =
+      (s.matchup * matchup + s.coverage * coverage + s.damageBalance * damageBalance + s.pool * inPool + s.meta * meta) *
+      // Encaje con la posición: los que encajan a medias pierden un poco.
+      (fit < 1 && fit > 0 ? 0.9 : 1);
+
+    const lowSample =
+      input.enemies.length > 0 && matchupGames < w.lowSample.matchupGames * Math.max(1, matchups.length);
+
+    results.push({
+      heroId: id,
+      name: cand.hero.name,
+      score: Math.round(score * 100) / 100,
+      breakdown: { matchup, coverage, damageBalance, pool: inPool, meta },
+      covers,
+      matchups,
+      matchupGames,
+      lowSample,
+      reasons: explain(matchups, covers, imbalance, damageBalance, inPool, st?.winrate),
+    });
+  }
+
+  return results.sort((a, b) => b.score - a.score).slice(0, input.limit ?? 5);
+}
+
+function pp(x: number): string {
+  const v = Math.round(x * 1000) / 10;
+  return `${v > 0 ? "+" : ""}${v} pp`;
+}
+
+function explain(
+  matchups: MatchupDetail[],
+  covers: DraftFunction[],
+  imbalance: number,
+  damageBalance: number,
+  inPool: number,
+  winrate?: number,
+): string[] {
+  const reasons: string[] = [];
+  const sorted = [...matchups].sort((a, b) => b.advantage - a.advantage);
+  const good = sorted.filter((m) => m.advantage > 0.005).slice(0, 2);
+  const bad = sorted.filter((m) => m.advantage < -0.01).slice(-1);
+  for (const m of good) reasons.push(`Bueno contra ${m.enemyName} (${pp(m.advantage)}, ${m.games} partidas)`);
+  for (const m of bad) reasons.push(`Ojo: sufre contra ${m.enemyName} (${pp(m.advantage)}, ${m.games} partidas)`);
+  if (covers.length) reasons.push(`Cubre lo que le falta a tu equipo: ${covers.map((f) => FUNCTION_LABELS[f]).join(", ")}`);
+  if (damageBalance > 0.15)
+    reasons.push(imbalance > 0 ? "Aporta daño mágico (tu equipo va cargado a físico)" : "Aporta daño físico (tu equipo va cargado a mágico)");
+  if (inPool) reasons.push("Está en tu pool");
+  if (winrate !== undefined && winrate >= 0.52) reasons.push(`Fuerte en el parche (${(winrate * 100).toFixed(1)}% de winrate)`);
+  return reasons;
+}
