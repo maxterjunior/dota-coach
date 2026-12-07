@@ -1,0 +1,46 @@
+# Al subir un tag vX.Y.Z: tests, compila el instalador de Windows firmado para el
+# actualizador y crea un BORRADOR de release con los instaladores y latest.json.
+# Revisa las notas y publícalo: desde ese momento la app avisa a todos de la versión nueva.
+#
+# Secrets necesarios (Settings → Secrets and variables → Actions):
+#   TAURI_SIGNING_PRIVATE_KEY           contenido de ~/.tauri/dota-coach.key
+#   TAURI_SIGNING_PRIVATE_KEY_PASSWORD  su contraseña
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: packages/desktop/src-tauri -> target
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm test
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          projectPath: packages/desktop
+          tauriScript: pnpm tauri
+          tagName: ${{ github.ref_name }}
+          releaseName: Dota Coach ${{ github.ref_name }}
+          releaseBody: "Notas pendientes."
+          releaseDraft: true
+          includeUpdaterJson: true
