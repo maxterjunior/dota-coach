@@ -1,6 +1,6 @@
 [package]
 name = "dota-coach-desktop"
-version = "0.6.0"
+version = "0.7.0"
 description = "Dota Coach: asistente de draft, builds y revisión de partidas"
 edition = "2021"
 
