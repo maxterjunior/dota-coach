@@ -1,10 +1,16 @@
 # Dota Coach
 
 Asistente de Dota 2 para **el draft, consultar builds y revisar partidas**, siempre con datos del parche actual.
-Se usa desde Claude Code (servidor MCP) y, más adelante, desde una app de escritorio.
+Se usa desde Claude Code (servidor MCP) y desde una app de escritorio para Windows (Tauri).
 
 > No ofrece asistencia en vivo durante la partida ni overlays sobre el juego (reglas de Valve).
 > Está pensado para usarse antes de jugar (draft) y después (revisión).
+
+## Descargar
+
+En [Releases](../../releases) está el instalador de la app de escritorio para Windows (`Dota-Coach_x.y.z_x64-setup.exe` o `.msi`). Necesita WebView2, que ya viene con Windows 10/11 actualizado. La app no está firmada, así que Windows SmartScreen puede avisar: «Más información» → «Ejecutar de todas formas».
+
+Para usar el servidor MCP con Claude Code hay que clonar el repositorio y seguir [Instalación](#instalación).
 
 ## Estado
 
