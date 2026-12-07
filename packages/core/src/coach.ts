@@ -21,7 +21,9 @@ import { DotaCoachError } from "./errors";
 import { HeroIndex, type HeroInfo } from "./heroes";
 import { PatchService, summarizePatchNotes, type ChangeSummary } from "./patch";
 import { analyzeDraft, type DraftAnalysis } from "./recommender/analyzeDraft";
-import { recommendPick, type Recommendation } from "./recommender/recommendPick";
+import { recommendPick, type Recommendation, type Vulnerability } from "./recommender/recommendPick";
+import { positionFit } from "./recommender/roles";
+import { recommendRound, roundFromAllies, ROUND_PICKS, vulnerability, type Round, type RoundResult } from "./recommender/rounds";
 import { buildProfile, damageProfile, powerCurve, type DamageProfile, type HeroProfile, type PowerCurve } from "./recommender/roles";
 import { mergeWeights, type DeepPartial, type Weights } from "./recommender/weights";
 import { isParsed, pickPlayer, reviewMatch, type MatchReview } from "./review";
@@ -109,6 +111,8 @@ export class DotaCoach {
   private readonly patches: PatchService;
   private readonly now: () => number;
   private constants: Constants | null = null;
+  /** Vulnerabilidad por héroe, memorizada en RAM por parche (modo rondas). */
+  private vulnCache: { patch: string; map: Map<number, Vulnerability | null> } | null = null;
 
   constructor(private readonly opts: DotaCoachOptions) {
     this.now = opts.now ?? Date.now;
@@ -377,6 +381,87 @@ export class DotaCoach {
     };
   }
 
+  /**
+   * Modo rondas (draft 2-2-1): recomienda la mejor pareja (o el last pick) para las
+   * posiciones que tu equipo va a pickear en esta ronda. Ver recommender/rounds.ts.
+   */
+  async recommendRound(args: {
+    allies?: string[];
+    enemies?: string[];
+    positions: number[];
+    myPool?: string[];
+    round?: Round;
+    limit?: number;
+  }): Promise<WithMeta<RoundResult & { allies: string[]; enemies: string[] }>> {
+    const mc = new MetaCollector();
+    const state = await this.start(mc);
+    const c = await this.loadConstants(state.patch, mc);
+    const allies = this.resolveMany(c.index, args.allies);
+    const enemies = this.resolveMany(c.index, args.enemies);
+    const pool = this.resolveMany(c.index, args.myPool);
+    const round = args.round ?? roundFromAllies(allies.length);
+    const free = 5 - allies.length;
+    const expected = Math.min(ROUND_PICKS[round], free);
+    const positions = [...new Set(args.positions)];
+    if (free <= 0) throw new DotaCoachError("Tu equipo ya tiene 5 héroes.");
+    if (positions.some((p) => !Number.isInteger(p) || p < 1 || p > 5)) throw new DotaCoachError("Las posiciones deben ser números del 1 al 5.");
+    if (positions.length !== expected) {
+      throw new DotaCoachError(
+        `En la ronda ${round} tu equipo elige ${expected} héroe${expected > 1 ? "s" : ""}: indica ${expected} posición${expected > 1 ? "es distintas" : ""}.`,
+      );
+    }
+    const clash = allies.find((a) => enemies.some((e) => e.id === a.id));
+    if (clash) throw new DotaCoachError(`${clash.name} no puede estar en los dos equipos.`);
+
+    const rows = await this.heroStatsRows(state.patch, mc);
+    const stats = new Map(rows.map((r) => [r.id, { winrate: r.pub_pick ? r.pub_win / r.pub_pick : 0.5, games: r.pub_pick }]));
+    const enemyMatchups = new Map<number, MatchupRow[]>();
+    for (const e of enemies) enemyMatchups.set(e.id, await this.matchups(e.id, state.patch, mc));
+
+    // Seguridad: hace falta la vulnerabilidad de cada candidato (sus propios matchups).
+    let safety: Map<number, Vulnerability> | undefined;
+    if (this.weights.rounds[String(round) as "1" | "2" | "3"].safety > 0) {
+      if (this.vulnCache?.patch !== state.patch) this.vulnCache = { patch: state.patch, map: new Map() };
+      const taken = new Set([...allies, ...enemies].map((h) => h.id));
+      const candidates = c.profiles.filter(
+        (p) => !taken.has(p.hero.id) && positions.some((pos) => positionFit(p.hero, pos) > 0),
+      );
+      const missing = candidates.filter((p) => !this.vulnCache!.map.has(p.hero.id));
+      if (missing.length > 30 && !this.opts.openDotaApiKey) {
+        mc.warnings.add(`Descargando los matchups de ${missing.length} héroes para medir su seguridad; sin API key de OpenDota puede tardar un par de minutos (solo la primera vez del día).`);
+      }
+      for (const p of missing) {
+        const mrows = await this.matchups(p.hero.id, state.patch, mc);
+        this.vulnCache.map.set(p.hero.id, vulnerability(mrows, this.weights, (id) => c.index.nameOf(id)));
+      }
+      safety = new Map();
+      for (const p of candidates) {
+        const v = this.vulnCache.map.get(p.hero.id);
+        if (v) safety.set(p.hero.id, v);
+      }
+    }
+
+    const result = recommendRound({
+      profiles: c.profiles,
+      stats,
+      enemyMatchups,
+      allies: allies.map((h) => h.id),
+      enemies: enemies.map((h) => h.id),
+      pool: pool.map((h) => h.id),
+      weights: this.weights,
+      positions,
+      round,
+      safety,
+      limit: args.limit ?? 5,
+    });
+    if (round < 3 && enemies.length === 0) mc.warnings.add("Aún no hay picks rivales revelados: la recomendación prioriza héroes seguros y fuertes en el meta.");
+    const sample = [...enemyMatchups.values()].reduce((s, rs) => s + rs.reduce((a, r) => a + r.games_played, 0), 0);
+    return {
+      data: { ...result, allies: allies.map((h) => h.name), enemies: enemies.map((h) => h.name) },
+      meta: this.meta(state, mc, enemies.length ? sample : null),
+    };
+  }
+
   async analyzeDraft(args: { allies?: string[]; enemies?: string[] }): Promise<WithMeta<DraftAnalysis>> {
     const mc = new MetaCollector();
     const state = await this.start(mc);
@@ -476,6 +561,7 @@ export class DotaCoach {
     const state = await this.patches.ensureCurrent(true);
     const cleared = await this.opts.storage.clear();
     this.constants = null;
+    this.vulnCache = null;
     const mc = new MetaCollector();
     if (state.warning) mc.warnings.add(state.warning);
     const c = await this.loadConstants(state.patch, mc);

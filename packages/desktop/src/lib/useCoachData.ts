@@ -1,5 +1,15 @@
-import type { DotaCoach, DraftAnalysis, HeroInfo, Recommendation, ResultMeta } from "@dota-coach/core";
+import {
+  ROUND_PICKS,
+  roundFromAllies,
+  type DotaCoach,
+  type DraftAnalysis,
+  type HeroInfo,
+  type Recommendation,
+  type ResultMeta,
+  type RoundResult,
+} from "@dota-coach/core";
 import { useEffect, useRef, useState } from "react";
+import type { DraftMode } from "./useDraft";
 
 /** Carga la lista de héroes una vez. */
 export function useHeroes(coach: DotaCoach) {
@@ -20,8 +30,16 @@ export function useHeroes(coach: DotaCoach) {
 
 export interface Insights {
   recommendations: Recommendation[];
+  round: RoundResult | null;
   analysis: DraftAnalysis | null;
   meta: ResultMeta | null;
+}
+
+/** Ronda actual y cuántos picks le tocan a tu equipo (modo rondas 2-2-1). */
+export function roundInfo(alliesPicked: number) {
+  const round = roundFromAllies(alliesPicked);
+  const picks = Math.min(ROUND_PICKS[round], 5 - alliesPicked);
+  return { round, picks };
 }
 
 /**
@@ -32,16 +50,14 @@ export interface Insights {
 export function useInsights(
   coach: DotaCoach,
   heroes: HeroInfo[] | null,
-  allies: number[],
-  enemies: number[],
-  position: number | null,
-  pool: string[],
+  opts: { allies: number[]; enemies: number[]; position: number | null; pool: string[]; mode: DraftMode; roundPositions: number[] },
 ) {
-  const [data, setData] = useState<Insights>({ recommendations: [], analysis: null, meta: null });
+  const [data, setData] = useState<Insights>({ recommendations: [], round: null, analysis: null, meta: null });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const reqId = useRef(0);
-  const key = `${allies.join(",")}|${enemies.join(",")}|${position}|${pool.join(",")}`;
+  const { allies, enemies, position, pool, mode, roundPositions } = opts;
+  const key = [allies, enemies, position, pool, mode, roundPositions].map(String).join("|");
 
   useEffect(() => {
     if (!heroes) return;
@@ -52,18 +68,24 @@ export function useInsights(
     setLoading(true);
     const timer = setTimeout(async () => {
       try {
-        const rec =
-          a.length < 5
-            ? await coach.recommendPick({ allies: a, enemies: e, position: position ?? undefined, myPool: pool, limit: 6 })
-            : null;
+        let rec = null;
+        let round = null;
+        if (a.length < 5 && mode === "libre") {
+          rec = await coach.recommendPick({ allies: a, enemies: e, position: position ?? undefined, myPool: pool, limit: 6 });
+        }
+        if (a.length < 5 && mode === "rondas" && roundPositions.length === roundInfo(a.length).picks) {
+          round = await coach.recommendRound({ allies: a, enemies: e, positions: roundPositions, myPool: pool, limit: 5 });
+        }
         const ana = a.length || e.length ? await coach.analyzeDraft({ allies: a, enemies: e }) : null;
         if (id !== reqId.current) return;
-        const warnings = [...new Set([...(rec?.meta.warnings ?? []), ...(ana?.meta.warnings ?? [])])];
-        const meta = rec?.meta ?? ana?.meta ?? null;
+        const metas = [rec?.meta, round?.meta, ana?.meta].filter((m): m is ResultMeta => !!m);
+        const warnings = [...new Set(metas.flatMap((m) => m.warnings))];
+        const meta = metas[0] ?? null;
         setData({
           recommendations: rec?.data.recommendations ?? [],
+          round: round?.data ?? null,
           analysis: ana?.data ?? null,
-          meta: meta ? { ...meta, warnings, stale: !!(rec?.meta.stale || ana?.meta.stale) } : null,
+          meta: meta ? { ...meta, warnings, stale: metas.some((m) => m.stale) } : null,
         });
         setError(null);
       } catch (err) {

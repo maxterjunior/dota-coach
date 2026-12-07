@@ -58,6 +58,21 @@ export interface RecommendInput {
   pool?: number[];
   weights: Weights;
   limit?: number;
+  /**
+   * Opcional (modo rondas): qué tan "counteable" es cada héroe. Ver rounds.ts.
+   * Solo se usa si el peso `safety` es mayor que 0.
+   */
+  safety?: Map<number, Vulnerability>;
+  /** Pesos que reemplazan a los de `weights.score` (el modo rondas los cambia por ronda). */
+  scoreWeights?: Partial<ScoreWeights>;
+}
+
+export type ScoreWeights = Weights["score"] & { safety: number };
+
+/** Vulnerabilidad de un héroe: media de sus peores matchups (negativa) y quiénes son sus counters. */
+export interface Vulnerability {
+  value: number;
+  worst: { heroId: number; name: string; advantage: number }[];
 }
 
 export interface MatchupDetail {
@@ -72,7 +87,7 @@ export interface Recommendation {
   heroId: number;
   name: string;
   score: number;
-  breakdown: { matchup: number; coverage: number; damageBalance: number; pool: number; meta: number };
+  breakdown: { matchup: number; coverage: number; damageBalance: number; pool: number; meta: number; safety: number };
   covers: DraftFunction[];
   matchups: MatchupDetail[];
   matchupGames: number;
@@ -126,6 +141,11 @@ export function recommendPick(input: RecommendInput): Recommendation[] {
     M = totals.magical;
   const imbalance = allies.length && P + M > 0 ? (P - M) / (P + M) : 0;
 
+  // Pesos efectivos y mediana de vulnerabilidad (para medir la seguridad en relación al resto).
+  const s: ScoreWeights = { ...w.score, safety: 0, ...input.scoreWeights };
+  const vulnValues = [...(input.safety?.values() ?? [])].map((v) => v.value).sort((a, b) => a - b);
+  const medianVuln = vulnValues.length ? vulnValues[Math.floor(vulnValues.length / 2)]! : 0;
+
   const results: Recommendation[] = [];
   for (const cand of input.profiles) {
     const id = cand.hero.id;
@@ -168,9 +188,17 @@ export function recommendPick(input: RecommendInput): Recommendation[] {
     const st = input.stats.get(id);
     const meta = st ? clamp(((st.winrate - 0.5) * 100) / w.metaScalePP) : 0;
 
-    const s = w.score;
+    // 6) Seguridad (modo rondas): menos vulnerable que la mediana ⇒ positivo.
+    const vuln = s.safety > 0 ? input.safety?.get(id) : undefined;
+    const safety = vuln ? clamp(((vuln.value - medianVuln) * 100) / w.safetyScalePP) : 0;
+
     const score =
-      (s.matchup * matchup + s.coverage * coverage + s.damageBalance * damageBalance + s.pool * inPool + s.meta * meta) *
+      (s.matchup * matchup +
+        s.coverage * coverage +
+        s.damageBalance * damageBalance +
+        s.pool * inPool +
+        s.meta * meta +
+        s.safety * safety) *
       // Encaje con la posición: los que encajan a medias pierden un poco.
       (fit < 1 && fit > 0 ? 0.9 : 1);
 
@@ -181,16 +209,49 @@ export function recommendPick(input: RecommendInput): Recommendation[] {
       heroId: id,
       name: cand.hero.name,
       score: Math.round(score * 100) / 100,
-      breakdown: { matchup, coverage, damageBalance, pool: inPool, meta },
+      breakdown: { matchup, coverage, damageBalance, pool: inPool, meta, safety },
       covers,
       matchups,
       matchupGames,
       lowSample,
-      reasons: explain(matchups, covers, imbalance, damageBalance, inPool, st?.winrate),
+      reasons: [...explain(matchups, covers, imbalance, damageBalance, inPool, st?.winrate), ...explainSafety(safety, vuln)],
     });
   }
 
   return results.sort((a, b) => b.score - a.score).slice(0, input.limit ?? 5);
+}
+
+function explainSafety(safety: number, vuln?: Vulnerability): string[] {
+  if (!vuln) return [];
+  const counters = vuln.worst.slice(0, 3).map((c) => c.name).join(", ");
+  if (safety >= 0.4) return [`Difícil de counterear (sus peores matchups promedian ${pp(vuln.value)})`];
+  if (safety <= -0.4) return [`Ojo: tiene counters claros (${counters}); mejor dejarlo para más adelante`];
+  return [];
+}
+
+/** Lo que le falta al equipo en cada función, según sus héroes actuales. */
+export function teamNeed(allies: HeroProfile[], w: Weights): Record<DraftFunction, number> {
+  const totals = teamTotals(allies);
+  return Object.fromEntries(DRAFT_FUNCTIONS.map((f) => [f, Math.max(0, w.coverageThreshold - totals[f])])) as Record<
+    DraftFunction,
+    number
+  >;
+}
+
+/** Cobertura conjunta de varios héroes sobre lo que le falta al equipo (ponderada por importancia). */
+export function jointCoverage(
+  need: Record<DraftFunction, number>,
+  heroes: HeroProfile[],
+  w: Weights,
+): { covered: number; covers: DraftFunction[] } {
+  let covered = 0;
+  const covers: DraftFunction[] = [];
+  for (const f of DRAFT_FUNCTIONS) {
+    const c = Math.min(need[f], heroes.reduce((sum, h) => sum + h.functions[f], 0));
+    covered += c * w.functionImportance[f];
+    if (c >= 0.5) covers.push(f);
+  }
+  return { covered, covers };
 }
 
 function pp(x: number): string {

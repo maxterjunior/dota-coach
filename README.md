@@ -13,6 +13,7 @@ Se usa desde Claude Code (servidor MCP) y, más adelante, desde una app de escri
 | 1 | Core + servidor MCP | ✅ |
 | 2 | Probarlo en Claude Code (`.mcp.json`) | ✅ |
 | 3 | App Tauri: pantalla Draft | ✅ |
+| 3b | Modo rondas (draft 2-2-1 de All Pick) | ✅ |
 | 4 | Pantallas Build, Parche y Mis partidas | pendiente |
 | 5 | Modo integrado (MCP por HTTP desde la app) | solo planificado |
 
@@ -43,7 +44,7 @@ pnpm install
 | `pnpm typecheck` | Solo revisión de tipos de TypeScript. |
 | `pnpm --filter @dota-coach/mcp-server smoke` | Prueba de punta a punta: compila, arranca el servidor como lo haría Claude Code y llama a cada herramienta con datos reales (usa una base de datos temporal). |
 | `pnpm dev:desktop` | Abre la app de escritorio en modo desarrollo (Tauri + Vite, con recarga en caliente). La primera vez compila Rust y tarda unos minutos. |
-| `pnpm dev:web` | Solo la interfaz en el navegador (http://localhost:1420), sin Rust. Usa caché en memoria y no lee `config.json`. Sirve para trabajar en el diseño rápido. |
+| `pnpm dev:web` | Solo la interfaz en el navegador (http://localhost:1420), sin Rust. Usa caché en memoria. Si `config.json` tiene la API key, el proxy de Vite la agrega del lado del servidor, así que nunca llega al navegador. Sirve para trabajar en el diseño rápido. |
 | `pnpm --filter @dota-coach/desktop build:app` | Genera el instalador de la app (`packages/desktop/src-tauri/target/release/bundle/`). |
 
 ## Estructura
@@ -84,7 +85,23 @@ pnpm dev:desktop
 - **Tu posición (1-5):** filtra las recomendaciones.
 - **Panel lateral:** top de recomendaciones con su puntaje y el motivo (botón "Elegir"), alertas del draft, funciones cubiertas o faltantes, reparto de daño y curva de poder de cada equipo. Abajo, el parche, la muestra y los avisos.
 - **Grilla:** los héroes recomendados tienen borde dorado.
-- **Draft guardado:** queda al cerrar la app. También se puede precargar desde la URL en modo web: `http://localhost:1420/#a=5,2&e=44,26&p=2` (ids de héroes aliados, enemigos y posición).
+- **Draft guardado:** queda al cerrar la app. También se puede precargar desde la URL en modo web: `http://localhost:1420/#a=5,2&e=44,26&p=2` (ids de héroes aliados, enemigos y posición; agrega `&m=rondas&r=3,5` para el modo rondas).
+
+**Modo rondas 2-2-1** (interruptor «Rondas 2-2-1»), para el draft de All Pick, donde cada equipo elige sin ver los picks del rival de esa ronda:
+
+1. Marca las 2 posiciones que va a pickear tu equipo (por ejemplo, 3 y 5).
+2. El panel muestra las mejores **parejas**. Con «Elegir pareja», los dos héroes pasan a tus slots con su posición (P3, P5).
+3. Cuando el rival revele sus 2 picks, agrégalos con clic derecho en la grilla y repite para la ronda 2 y el last pick.
+
+Qué prioriza cada ronda:
+
+- **Ronda 1:** héroes **difíciles de counterear** y fuertes en el meta.
+- **Ronda 2:** una mezcla de seguridad y counter contra lo que el rival ya reveló.
+- **Last pick:** **counter puro**.
+
+La explicación está en `packages/core/src/recommender/rounds.ts` y los pesos por ronda, en `weights.json` → `rounds`.
+
+La primera vez del día, la ronda 1 descarga los matchups de los candidatos (unos 100 héroes) para medir qué tan "counteables" son: con API key tarda unos 30 segundos y después queda en caché.
 
 **Cómo obtiene los datos:** la app usa el mismo `core` que el servidor MCP. Las peticiones a internet pasan por el plugin HTTP de Tauri, lo que evita las restricciones CORS del navegador. La caché es el mismo `cache.db`, gracias a tauri-plugin-sql. Lo que consultes en Claude Code ya queda guardado para la app, y al revés.
 
@@ -161,6 +178,7 @@ Después de cambiar el código: `pnpm build` y luego `/mcp` → reconectar (o re
 | `get_hero_stats(hero)` | Winrate y pickrate por rango, roles, atributo y datos pro. |
 | `get_matchups(hero)` | Mejores y peores matchups, ponderados por muestra. |
 | `recommend_pick(allies, enemies, position?, my_pool?)` | Top 5 de picks con su puntaje y el motivo. |
+| `recommend_round(allies, enemies, positions, my_pool?, round?)` | Modo rondas 2-2-1: mejor pareja para las 2 posiciones de la ronda (o el last pick). |
 | `analyze_draft(allies, enemies)` | Funciones cubiertas y faltantes, reparto de daño y curva early/late de cada equipo. |
 | `suggest_build(hero, enemies, position?)` | Ítems por fase más ítems situacionales contra el draft enemigo. |
 | `review_match(match_id, account_id?, hero?)` | GPM/XPM, KDA, wards, timings y 3 puntos a mejorar. |

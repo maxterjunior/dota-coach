@@ -1,6 +1,7 @@
 import { FUNCTION_LABELS, type HeroInfo, type ResultMeta, type TeamAnalysis } from "@dota-coach/core";
 import type { Insights } from "../lib/useCoachData";
 import { HeroPortrait } from "./HeroPortrait";
+import { RoundPanel } from "./RoundPanel";
 
 interface Props extends Insights {
   heroById: Map<number, HeroInfo>;
@@ -9,6 +10,11 @@ interface Props extends Insights {
   canPick: boolean;
   position: number | null;
   onPick: (heroId: number) => void;
+  mode: "libre" | "rondas";
+  roundNumber: number;
+  picksNeeded: number;
+  roundPositions: number[];
+  onPickPair: (picks: { heroId: number; position: number }[]) => void;
 }
 
 const pct = (x: number) => `${Math.round(x * 100)}%`;
@@ -96,11 +102,25 @@ export function InsightsPanel(p: Props) {
     <aside className="flex h-full w-[380px] shrink-0 flex-col gap-5 overflow-y-auto border-l border-ink-700 bg-ink-900/80 p-4">
       <section>
         <div className="flex items-baseline justify-between">
-          <SectionTitle>Recomendaciones{p.position ? ` · pos ${p.position}` : ""}</SectionTitle>
+          <SectionTitle>
+            {p.mode === "rondas"
+              ? `${p.picksNeeded > 1 ? "Parejas" : "Picks"} · ${p.roundNumber === 3 ? "last pick" : `ronda ${p.roundNumber}`}`
+              : `Recomendaciones${p.position ? ` · pos ${p.position}` : ""}`}
+          </SectionTitle>
           {p.loading && <span className="animate-pulse text-[11px] text-ink-400">calculando…</span>}
         </div>
         {p.error && <div className="mb-2 rounded bg-dire-dim/60 px-2 py-1.5 text-xs text-dire">{p.error}</div>}
-        {!p.canPick ? (
+        {p.mode === "rondas" ? (
+          <RoundPanel
+            round={p.round}
+            roundNumber={p.roundNumber}
+            picksNeeded={p.picksNeeded}
+            positionsChosen={p.roundPositions.length}
+            loading={p.loading}
+            heroById={p.heroById}
+            onPickPair={p.onPickPair}
+          />
+        ) : !p.canPick ? (
           <p className="text-sm text-ink-400">Tu equipo ya está completo.</p>
         ) : p.recommendations.length === 0 && !p.loading ? (
           <p className="text-sm text-ink-400">Sin recomendaciones para esta posición.</p>

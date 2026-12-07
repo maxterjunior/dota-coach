@@ -22,6 +22,15 @@
     "waveclear": 0.8
   },
   "minMatchupGames": 15,
+  "safetyScalePP": 3,
+  "vulnerabilityWorstN": 5,
+  "pairCandidatesPerPosition": 12,
+  "rounds": {
+    "_comment": "Modo rondas (2-2-1): pesos que reemplazan a 'score' en cada ronda. Ronda 1 = picks seguros; ronda 3 (last pick) = counter puro.",
+    "1": { "matchup": 0.4, "safety": 1.0, "meta": 0.8 },
+    "2": { "matchup": 1.0, "safety": 0.5, "meta": 0.5 },
+    "3": { "matchup": 1.6, "safety": 0, "meta": 0.3 }
+  },
   "lowSample": {
     "heroGames": 2000,
     "matchupGames": 100,

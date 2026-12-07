@@ -44,5 +44,11 @@ export async function createPlatform(): Promise<Platform> {
     return { coach, config, mode: "tauri" };
   }
   // Modo navegador: sin Rust no hay SQLite ni config.json; caché en memoria.
-  return { coach: new DotaCoach({ storage: new MemoryStorage(), fetch: proxyFetch }), config: null, mode: "browser" };
+  // Si el proxy agrega la API key, se puede pedir más rápido (ver vite.config.ts).
+  const coach = new DotaCoach({
+    storage: new MemoryStorage(),
+    fetch: proxyFetch,
+    httpOptions: __PROXY_HAS_OPENDOTA_KEY__ ? { minIntervalMs: 50 } : undefined,
+  });
+  return { coach, config: null, mode: "browser" };
 }

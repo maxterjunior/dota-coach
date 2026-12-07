@@ -4,6 +4,7 @@ import { registerGetHeroStats } from "./getHeroStats";
 import { registerGetMatchups } from "./getMatchups";
 import { registerGetPatchInfo } from "./getPatchInfo";
 import { registerRecommendPick } from "./recommendPick";
+import { registerRecommendRound } from "./recommendRound";
 import { registerRefreshData } from "./refreshData";
 import { registerReviewMatch } from "./reviewMatch";
 import { registerSuggestBuild } from "./suggestBuild";
@@ -13,6 +14,7 @@ export const allTools: Register[] = [
   registerGetHeroStats,
   registerGetMatchups,
   registerRecommendPick,
+  registerRecommendRound,
   registerAnalyzeDraft,
   registerSuggestBuild,
   registerReviewMatch,

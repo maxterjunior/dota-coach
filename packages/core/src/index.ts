@@ -12,6 +12,7 @@ export * from "./heroes";
 export * from "./recommender/roles";
 export * from "./recommender/recommendPick";
 export * from "./recommender/analyzeDraft";
+export * from "./recommender/rounds";
 export * from "./recommender/weights";
 export * from "./build";
 export * from "./review";

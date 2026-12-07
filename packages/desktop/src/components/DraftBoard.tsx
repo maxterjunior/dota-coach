@@ -41,6 +41,11 @@ function TeamRow({ team, ...p }: Props & { team: Team }) {
               {hero ? (
                 <>
                   <HeroPortrait hero={hero} />
+                  {team === "allies" && p.state.allyPositions[i] != null && (
+                    <span className="absolute top-1 left-1 rounded bg-ink-950/85 px-1 font-display text-[10px] text-gold">
+                      P{p.state.allyPositions[i]}
+                    </span>
+                  )}
                   <div className="absolute inset-x-0 bottom-0 truncate bg-gradient-to-t from-ink-950/95 to-transparent px-1.5 pt-4 pb-1 text-[11px] font-medium">
                     {hero.name}
                   </div>

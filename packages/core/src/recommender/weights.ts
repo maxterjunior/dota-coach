@@ -14,6 +14,12 @@ export function mergeWeights(partial?: DeepPartial<Weights>): Weights {
     lowSample: { ...DEFAULT_WEIGHTS.lowSample, ...partial.lowSample },
     powerCurve: { ...DEFAULT_WEIGHTS.powerCurve, ...partial.powerCurve },
     functionImportance: { ...DEFAULT_WEIGHTS.functionImportance, ...partial.functionImportance },
+    rounds: {
+      ...DEFAULT_WEIGHTS.rounds,
+      ...Object.fromEntries(
+        (["1", "2", "3"] as const).map((r) => [r, { ...DEFAULT_WEIGHTS.rounds[r], ...partial.rounds?.[r] }]),
+      ),
+    },
   } as Weights;
 }
 
