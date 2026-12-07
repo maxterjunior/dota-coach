@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "dota-coach": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["--disable-warning=ExperimentalWarning", "packages/mcp-server/dist/index.js"],
+      "env": {}
+    }
+  }
+}

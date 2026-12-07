@@ -11,7 +11,7 @@ Se usa desde Claude Code (servidor MCP) y, más adelante, desde una app de escri
 | Fase | Contenido | Estado |
 | --- | --- | --- |
 | 1 | Core + servidor MCP | ✅ |
-| 2 | Probarlo en Claude Code (`.mcp.json`) | pendiente |
+| 2 | Probarlo en Claude Code (`.mcp.json`) | ✅ |
 | 3 | App Tauri: pantalla Draft | pendiente |
 | 4 | Pantallas Build, Parche y Mis partidas | pendiente |
 | 5 | Modo integrado (MCP por HTTP desde la app) | solo planificado |
@@ -95,12 +95,34 @@ Los pesos están en `packages/core/src/recommender/weights.json`. Para cambiarlo
 
 ## Conectar el MCP a Claude Code
 
-Lo configuramos en la fase 2 con un `.mcp.json` en la raíz del proyecto. Mientras tanto, puedes hacerlo a mano:
+El proyecto trae un `.mcp.json` en la raíz. Claude Code lo lee solo cuando lo abres dentro de esta carpeta:
 
-```bash
-pnpm build
-claude mcp add dota-coach -- node "<ruta-completa>/packages/mcp-server/dist/index.js"
+```json
+{
+  "mcpServers": {
+    "dota-coach": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["--disable-warning=ExperimentalWarning", "packages/mcp-server/dist/index.js"]
+    }
+  }
+}
 ```
+
+- `stdio` significa que Claude Code lanza el servidor como un proceso hijo y se comunica con él por la entrada y salida estándar.
+- Apunta al archivo **compilado** (`dist/index.js`), que está en `.gitignore`. Por eso, después de clonar el repo o de cambiar el código, hay que correr `pnpm build`.
+- `--disable-warning=ExperimentalWarning` oculta el aviso de Node de que `node:sqlite` es experimental.
+
+### Pasos
+
+1. `pnpm install && pnpm build`
+2. Abre Claude Code en la raíz del proyecto (`claude`). La primera vez pregunta si apruebas el servidor `dota-coach` del `.mcp.json`: responde que sí.
+3. Verifica la conexión de cualquiera de estas formas:
+   - Dentro de Claude Code, escribe `/mcp`: `dota-coach` debe aparecer como **connected**, con 8 herramientas.
+   - Desde la terminal: `claude mcp list` debe mostrar `dota-coach: ... ✔ Connected`. Si dice `Pending approval`, falta el paso 2.
+4. Si no conecta, corre `pnpm --filter @dota-coach/mcp-server smoke`: arranca el servidor igual que Claude Code y muestra el error, si hay alguno.
+
+Después de cambiar el código: `pnpm build` y luego `/mcp` → reconectar (o reiniciar Claude Code).
 
 ## Herramientas MCP
 
