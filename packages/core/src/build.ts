@@ -93,12 +93,17 @@ export function suggestBuild(input: BuildInput): BuildSuggestion {
       .slice(0, n);
 
   const p = input.popularity;
-  const phases = {
-    start: top(p.start_game_items, 6, () => true),
-    early: top(p.early_game_items, 5, (i) => !CONSUMABLES.has(i.key)),
-    mid: top(p.mid_game_items, 5, (i) => !CONSUMABLES.has(i.key) && (i.cost ?? 0) >= 1000 && !isBuildingBlock(i, input.items)),
-    late: top(p.late_game_items, 5, (i) => !CONSUMABLES.has(i.key) && (i.cost ?? 0) >= 2000 && !isBuildingBlock(i, input.items)),
-  };
+  const start = top(p.start_game_items, 6, () => true);
+  const early = top(p.early_game_items, 5, (i) => !CONSUMABLES.has(i.key));
+  const mid = top(p.mid_game_items, 5, (i) => !CONSUMABLES.has(i.key) && (i.cost ?? 0) >= 1000 && !isBuildingBlock(i, input.items));
+  // Un ítem que ya aparece en mid no se repite en late (se compra una sola vez).
+  const midKeys = new Set(mid.map((i) => i.key));
+  const late = top(
+    p.late_game_items,
+    5,
+    (i) => !CONSUMABLES.has(i.key) && !midKeys.has(i.key) && (i.cost ?? 0) >= 2000 && !isBuildingBlock(i, input.items),
+  );
+  const phases = { start, early, mid, late };
   const sampleSize = Object.values(p.start_game_items).reduce((a, b) => a + b, 0);
 
   // Situacionales según el draft enemigo.

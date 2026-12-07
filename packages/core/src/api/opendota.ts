@@ -3,6 +3,7 @@ import type {
   DurationRow,
   HeroStatsRow,
   ItemPopularity,
+  PlayerProfile,
   MatchDetail,
   MatchupRow,
   RecentMatch,
@@ -40,6 +41,9 @@ export class OpenDotaProvider implements StatsProvider {
   }
   getRecentMatches(accountId: number) {
     return this.http.getJson<RecentMatch[]>(this.url(`/players/${accountId}/recentMatches`));
+  }
+  getPlayer(accountId: number) {
+    return this.http.getJson<PlayerProfile>(this.url(`/players/${accountId}`));
   }
   getMatch(matchId: number) {
     return this.http.getJson<MatchDetail>(this.url(`/matches/${matchId}`));

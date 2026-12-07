@@ -4,7 +4,8 @@
 //! ventana. Rust solo aporta:
 //!  - el plugin SQL (acceso al mismo cache.db que usa el servidor MCP),
 //!  - el plugin HTTP (peticiones a OpenDota/GitHub/Valve sin restricciones CORS),
-//!  - el comando `load_config`, que lee la configuración compartida.
+//!  - el plugin opener (abrir enlaces en tu navegador),
+//!  - los comandos `load_config` y `save_config`, que leen y guardan la configuración compartida.
 
 use serde::Serialize;
 use serde_json::Value;
@@ -34,17 +35,24 @@ fn data_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
         .map_err(|e| format!("No encuentro la carpeta de datos del usuario: {e}"))
 }
 
+/// Lee config.json como objeto JSON (vacío si no existe).
+fn read_json(path: &PathBuf) -> Result<Value, String> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => {
+            let v: Value = serde_json::from_str(&text)
+                .map_err(|e| format!("config.json tiene un error de formato: {e}"))?;
+            if v.is_object() { Ok(v) } else { Err("config.json debe ser un objeto JSON".into()) }
+        }
+        Err(_) => Ok(Value::Object(Default::default())), // no existe: configuración vacía
+    }
+}
+
 #[tauri::command]
 fn load_config(app: tauri::AppHandle) -> Result<AppConfig, String> {
     let dir = data_dir(&app)?;
     std::fs::create_dir_all(&dir).map_err(|e| format!("No pude crear {}: {e}", dir.display()))?;
     let config_path = dir.join("config.json");
-
-    let json: Value = match std::fs::read_to_string(&config_path) {
-        Ok(text) => serde_json::from_str(&text)
-            .map_err(|e| format!("config.json tiene un error de formato: {e}"))?,
-        Err(_) => Value::Object(Default::default()), // no existe: configuración vacía
-    };
+    let json = read_json(&config_path)?;
 
     let account_id = match json.get("accountId") {
         Some(Value::Number(n)) => n.as_u64(),
@@ -75,12 +83,36 @@ fn load_config(app: tauri::AppHandle) -> Result<AppConfig, String> {
     })
 }
 
+/// Guarda cambios en config.json. Solo acepta las claves conocidas y conserva el resto
+/// del archivo (por ejemplo, dbPath). Un valor null borra la clave.
+#[tauri::command]
+fn save_config(app: tauri::AppHandle, changes: Value) -> Result<AppConfig, String> {
+    const ALLOWED: [&str; 3] = ["openDotaApiKey", "accountId", "pool"];
+    let dir = data_dir(&app)?;
+    std::fs::create_dir_all(&dir).map_err(|e| format!("No pude crear {}: {e}", dir.display()))?;
+    let config_path = dir.join("config.json");
+    let mut json = read_json(&config_path)?;
+    let obj = json.as_object_mut().expect("read_json devuelve un objeto");
+    let changes = changes.as_object().ok_or("Los cambios deben ser un objeto")?;
+    for (key, value) in changes {
+        if !ALLOWED.contains(&key.as_str()) {
+            return Err(format!("Clave de configuración desconocida: {key}"));
+        }
+        if value.is_null() { obj.remove(key); } else { obj.insert(key.clone(), value.clone()); }
+    }
+    let text = serde_json::to_string_pretty(&json).map_err(|e| e.to_string())?;
+    std::fs::write(&config_path, text + "\n")
+        .map_err(|e| format!("No pude guardar {}: {e}", config_path.display()))?;
+    load_config(app)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_sql::Builder::new().build())
         .plugin(tauri_plugin_http::init())
-        .invoke_handler(tauri::generate_handler![load_config])
+        .plugin(tauri_plugin_opener::init())
+        .invoke_handler(tauri::generate_handler![load_config, save_config])
         .run(tauri::generate_context!())
         .expect("error al iniciar la app de Tauri");
 }

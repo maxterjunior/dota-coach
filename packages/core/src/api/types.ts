@@ -112,6 +112,19 @@ export interface MatchDetail {
   players: MatchPlayer[];
 }
 
+/** /players/{account_id} (lo que usamos). */
+export interface PlayerProfile {
+  profile?: {
+    account_id: number;
+    personaname?: string | null;
+    avatarmedium?: string | null;
+    avatarfull?: string | null;
+  } | null;
+  /** Medalla: decenas = medalla (1 Heraldo … 8 Inmortal), unidades = estrellas. */
+  rank_tier?: number | null;
+  leaderboard_rank?: number | null;
+}
+
 export interface StatsProvider {
   readonly name: string;
   getHeroStats(): Promise<HeroStatsRow[]>;
@@ -119,6 +132,7 @@ export interface StatsProvider {
   getItemPopularity(heroId: number): Promise<ItemPopularity>;
   getDurations(heroId: number): Promise<DurationRow[]>;
   getRecentMatches(accountId: number): Promise<RecentMatch[]>;
+  getPlayer(accountId: number): Promise<PlayerProfile>;
   getMatch(matchId: number): Promise<MatchDetail>;
   /** Pide al proveedor que analice la repetición (si lo soporta). */
   requestParse?(matchId: number): Promise<void>;

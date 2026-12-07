@@ -20,6 +20,7 @@ async function main() {
     fetch: (url, init) => fetch(url, init),
     openDotaApiKey: config.openDotaApiKey,
     accountId: config.accountId,
+    pool: config.pool,
     weights: config.weights,
   });
 

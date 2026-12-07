@@ -21,10 +21,10 @@ describe("suggestBuild", () => {
     start_game_items: { "44": 100 },
     early_game_items: { "44": 50, "3": 20 },
     mid_game_items: { "3": 90, "145": 80, "1": 30 },
-    late_game_items: { "52": 99, "139": 70 },
+    late_game_items: { "52": 99, "139": 70, "145": 60 },
   };
 
-  it("quita consumibles y componentes de mid/late, pero deja Blink", () => {
+  it("quita consumibles, componentes y repetidos de mid/late, pero deja Blink", () => {
     const b = suggestBuild({ hero: profile(HEROES.jugg), popularity, items, itemIds, enemies: [], weights: DEFAULT_WEIGHTS });
     expect(b.phases.start.map((i) => i.key)).toEqual(["tango"]);
     expect(b.phases.early.map((i) => i.key)).toEqual(["broadsword"]);

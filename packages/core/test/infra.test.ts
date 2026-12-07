@@ -124,3 +124,35 @@ describe("PatchService", () => {
     expect(await storage.get("od:match:1")).not.toBeNull(); // las partidas no dependen del parche
   });
 });
+
+describe("cuenta de Steam", async () => {
+  const { parseAccountId, rankName } = await import("../src/account");
+  it("acepta account ID, SteamID64 y URLs", () => {
+    expect(parseAccountId("86745912")).toBe(86745912);
+    expect(parseAccountId("76561198047011640")).toBe(86745912);
+    expect(parseAccountId("https://www.opendota.com/players/86745912/matches")).toBe(86745912);
+    expect(parseAccountId("hola")).toBeNull();
+  });
+  it("traduce la medalla", () => {
+    expect(rankName(54)).toBe("Leyenda 4");
+    expect(rankName(80, 120)).toBe("Inmortal #120");
+    expect(rankName(null)).toBeNull();
+  });
+});
+
+describe("summarizePatchNotes", async () => {
+  const { summarizePatchNotes } = await import("../src/patch");
+  it("guarda las líneas con el nombre de la habilidad y su dirección", () => {
+    const s = summarizePatchNotes(
+      {
+        patch_number: "7.99",
+        patch_name: "7.99",
+        patch_timestamp: 0,
+        heroes: [{ hero_id: 1, abilities: [{ ability_id: 5004, ability_notes: [{ note: "Daño aumentado de 10 a 20" }] }] }],
+      },
+      (id) => (id === 5004 ? "Blink" : null),
+    );
+    expect(s.heroes[0]!.verdict).toBe("buff");
+    expect(s.heroes[0]!.notes[0]).toEqual({ label: "Blink", text: "Daño aumentado de 10 a 20", direction: 1 });
+  });
+});

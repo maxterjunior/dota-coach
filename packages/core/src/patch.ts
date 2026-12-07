@@ -152,38 +152,59 @@ function toNumber(s: string): number {
 
 export type ChangeVerdict = "buff" | "nerf" | "mixto";
 
+export interface ChangeNote {
+  /** Habilidad o apartado al que pertenece ("Talentos", nombre de la habilidad...). */
+  label: string | null;
+  text: string;
+  /** Clasificación de la línea: 1 buff, -1 nerf, 0 neutra/ambigua. */
+  direction: -1 | 0 | 1;
+}
+
 export interface ChangeSummary {
   id: number;
   verdict: ChangeVerdict;
   /** Nº de líneas de cambio. */
   changes: number;
   score: number;
+  notes: ChangeNote[];
 }
 
-function verdictOf(lines: PatchNoteLine[], id: number): ChangeSummary {
-  const score = lines.reduce((s, l) => s + classifyNote(l.note), 0);
+type LabeledLine = PatchNoteLine & { label: string | null };
+
+const clean = (s: string) => s.replace(/<[^>]+>/g, "").trim();
+
+function verdictOf(lines: LabeledLine[], id: number): ChangeSummary {
+  const notes: ChangeNote[] = lines.map((l) => ({ label: l.label, text: clean(l.note), direction: classifyNote(l.note) }));
+  const score = notes.reduce((s, n) => s + n.direction, 0);
   const verdict: ChangeVerdict = score > 0 ? "buff" : score < 0 ? "nerf" : "mixto";
-  return { id, verdict, changes: lines.length, score };
+  return { id, verdict, changes: lines.length, score, notes };
 }
 
-/** Resume un parche: qué héroes e ítems fueron buffeados, nerfeados o con cambios mixtos. */
-export function summarizePatchNotes(notes: PatchNotes) {
-  const heroes = (notes.heroes ?? []).map((h) => {
-    const lines: PatchNoteLine[] = [
-      ...(h.hero_notes ?? []),
-      ...(h.talent_notes ?? []),
-      ...(h.abilities ?? []).flatMap((a) => a.ability_notes ?? []),
-      ...(h.subsections ?? []).flatMap((s) => [
-        ...(s.general_notes ?? []),
-        ...(s.abilities ?? []).flatMap((a) => a.ability_notes ?? []),
-      ]),
-    ];
-    return verdictOf(lines, h.hero_id);
-  });
-  const items = (notes.items ?? []).map((i) => verdictOf(i.ability_notes ?? [], i.ability_id));
+/**
+ * Resume un parche: qué héroes e ítems fueron buffeados, nerfeados o con cambios mixtos,
+ * con sus líneas de cambio. `abilityName` traduce ids de habilidades a nombres.
+ */
+export function summarizePatchNotes(notes: PatchNotes, abilityName: (id: number) => string | null = () => null) {
+  const tag = (lines: PatchNoteLine[] | undefined, label: string | null): LabeledLine[] =>
+    (lines ?? []).map((l) => ({ ...l, label }));
+  const abilityLines = (list?: { ability_id: number; ability_notes?: PatchNoteLine[] }[]) =>
+    (list ?? []).flatMap((a) => tag(a.ability_notes, abilityName(a.ability_id)));
+
+  const heroes = (notes.heroes ?? []).map((h) =>
+    verdictOf(
+      [
+        ...tag(h.hero_notes, "General"),
+        ...tag(h.talent_notes, "Talentos"),
+        ...abilityLines(h.abilities),
+        ...(h.subsections ?? []).flatMap((s) => [...tag(s.general_notes, null), ...abilityLines(s.abilities)]),
+      ],
+      h.hero_id,
+    ),
+  );
+  const items = (notes.items ?? []).map((i) => verdictOf(tag(i.ability_notes, null), i.ability_id));
   const general = (notes.general_notes ?? []).map((g) => ({
     title: g.title ?? "",
-    lines: (g.generic ?? []).map((l) => l.note.replace(/<[^>]+>/g, "")),
+    lines: (g.generic ?? []).map((l) => clean(l.note)),
   }));
   return { heroes, items, neutralItems: notes.neutral_items?.length ?? 0, general };
 }

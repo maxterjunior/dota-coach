@@ -11,6 +11,7 @@ import type { HeroIndex } from "./heroes";
 export interface ItemTiming {
   key: string;
   name: string;
+  img?: string;
   /** Segundos desde el inicio (minuto 0). */
   time: number;
 }
@@ -82,7 +83,12 @@ export function reviewMatch(
     const c = items[e.key];
     if (!c || (c.cost ?? 0) < 1800 || seen.has(e.key)) continue;
     seen.add(e.key);
-    itemTimings.push({ key: e.key, name: c.dname ?? e.key, time: e.time });
+    itemTimings.push({
+      key: e.key,
+      name: c.dname ?? e.key,
+      time: e.time,
+      img: c.img ? "https://cdn.cloudflare.steamstatic.com" + c.img.split("?")[0] : undefined,
+    });
   }
 
   const lh10 = p.lh_t && p.lh_t.length > 10 ? (p.lh_t[10] ?? null) : null;

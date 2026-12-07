@@ -1,18 +1,40 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { DraftScreen } from "./components/DraftScreen";
-import { Header } from "./components/Header";
-import { createPlatform, type Platform } from "./lib/platform";
+import { Header, type Screen } from "./components/Header";
+import { SettingsDialog } from "./components/SettingsDialog";
+import { createPlatform, saveConfig, type ConfigChanges, type Platform } from "./lib/platform";
 import { useHeroes } from "./lib/useCoachData";
+import { BuildScreen } from "./screens/BuildScreen";
+import { MatchesScreen } from "./screens/MatchesScreen";
+import { PatchScreen } from "./screens/PatchScreen";
 
 function Centered({ children }: { children: React.ReactNode }) {
   return <div className="flex flex-1 items-center justify-center p-10 text-center text-ink-300">{children}</div>;
 }
 
-function Loaded({ platform }: { platform: Platform }) {
+/** Pantalla inicial guardada (o desde la URL: #s=build en modo navegador). */
+function initialScreen(): Screen {
+  const fromHash = new URLSearchParams(location.hash.slice(1)).get("s");
+  const saved = fromHash ?? localStorage.getItem("dota-coach:screen");
+  return saved === "build" || saved === "patch" || saved === "matches" ? saved : "draft";
+}
+
+/** En modo navegador no hay config.json: el account ID se puede pasar en la URL (#acc=123). */
+function browserAccount(platform: Platform): number | null {
+  if (platform.mode !== "browser") return null;
+  const acc = Number(new URLSearchParams(location.hash.slice(1)).get("acc"));
+  return Number.isInteger(acc) && acc > 0 ? acc : null;
+}
+
+function Loaded({ platform, onSaveConfig }: { platform: Platform; onSaveConfig: (c: ConfigChanges) => Promise<void> }) {
   const { heroes, meta, error } = useHeroes(platform.coach);
+  const [screen, setScreen] = useState<Screen>(initialScreen);
+  const [settingsOpen, setSettingsOpen] = useState(() => new URLSearchParams(location.hash.slice(1)).has("ajustes"));
+  useEffect(() => localStorage.setItem("dota-coach:screen", screen), [screen]);
+
   return (
     <div className="flex h-full flex-col">
-      <Header patch={meta?.patch ?? null} mode={platform.mode} />
+      <Header patch={meta?.patch ?? null} mode={platform.mode} screen={screen} onScreen={setScreen} onSettings={() => setSettingsOpen(true)} />
       {error ? (
         <Centered>
           <div className="max-w-md space-y-2">
@@ -25,7 +47,26 @@ function Loaded({ platform }: { platform: Platform }) {
           <span className="animate-pulse">Cargando héroes y comprobando el parche…</span>
         </Centered>
       ) : (
-        <DraftScreen coach={platform.coach} heroes={heroes} pool={platform.config?.pool ?? []} />
+        <>
+          {screen === "draft" && <DraftScreen coach={platform.coach} heroes={heroes} pool={platform.config?.pool ?? []} />}
+          {screen === "build" && <BuildScreen coach={platform.coach} heroes={heroes} />}
+          {screen === "patch" && <PatchScreen coach={platform.coach} />}
+          {screen === "matches" && (
+            <MatchesScreen
+              coach={platform.coach}
+              heroes={heroes}
+              accountId={platform.config?.accountId ?? browserAccount(platform)}
+              onOpenSettings={() => setSettingsOpen(true)}
+            />
+          )}
+          <SettingsDialog
+            open={settingsOpen}
+            onOpenChange={setSettingsOpen}
+            config={platform.config}
+            heroes={heroes}
+            onSave={onSaveConfig}
+          />
+        </>
       )}
     </div>
   );
@@ -37,7 +78,14 @@ export function App() {
   useEffect(() => {
     createPlatform().then(setPlatform, (e) => setError(e instanceof Error ? e.message : String(e)));
   }, []);
+
+  // Al guardar ajustes se vuelve a crear la plataforma para que el coach use la config nueva.
+  const onSaveConfig = useCallback(async (changes: ConfigChanges) => {
+    await saveConfig(changes);
+    setPlatform(await createPlatform());
+  }, []);
+
   if (error) return <Centered>No se pudo iniciar: {error}</Centered>;
   if (!platform) return <Centered>Iniciando…</Centered>;
-  return <Loaded platform={platform} />;
+  return <Loaded platform={platform} onSaveConfig={onSaveConfig} />;
 }

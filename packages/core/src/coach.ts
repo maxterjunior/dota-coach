@@ -11,12 +11,14 @@ import type {
   MatchDetail,
   MatchupRow,
   PatchNotes,
+  PlayerProfile,
   RecentMatch,
   StatsProvider,
 } from "./api/types";
 import { ValvePatchClient } from "./api/valvePatches";
 import { suggestBuild, type BuildSuggestion } from "./build";
 import { DataCache, type Cached } from "./cache";
+import { rankName } from "./account";
 import { DotaCoachError } from "./errors";
 import { HeroIndex, type HeroInfo } from "./heroes";
 import { PatchService, summarizePatchNotes, type ChangeSummary } from "./patch";
@@ -57,8 +59,10 @@ export interface DotaCoachOptions {
   storage: Storage;
   fetch: FetchLike;
   openDotaApiKey?: string;
-  /** Tu Steam account ID (32 bits), para review_match. */
+  /** Tu Steam account ID (32 bits), para review_match y "Mis partidas". */
   accountId?: number;
+  /** Tu pool de héroes por defecto (si una consulta no indica uno). */
+  pool?: string[];
   weights?: DeepPartial<Weights>;
   now?: () => number;
   /** Para tests: proveedores ya construidos. */
@@ -75,6 +79,7 @@ const TTL = {
   constants: 24 * HOUR,
   notes: 24 * HOUR,
   recent: 10 * 60_000,
+  player: 6 * HOUR,
   match: Number.POSITIVE_INFINITY,
 };
 
@@ -86,6 +91,8 @@ interface Constants {
   profiles: HeroProfile[];
   items: Record<string, ConstItem>;
   itemIds: Record<string, string>;
+  /** id de habilidad → nombre (para las notas de parche). */
+  abilityNames: Record<string, string>;
   fetchedAt: number;
 }
 
@@ -175,14 +182,19 @@ export class DotaCoach {
     const heroes = await this.get("const:heroes", patch, TTL.constants, () => c.heroes(), "la lista de héroes", mc);
     const items = await this.get("const:items", patch, TTL.constants, () => c.items(), "la lista de ítems", mc);
     const itemIds = await this.get("const:item_ids", patch, TTL.constants, () => c.itemIds(), "los ids de ítems", mc);
-    // abilities.json pesa ~2 MB: guardamos solo el perfil de daño ya calculado.
-    const damage = await this.get(
-      "derived:damage_profiles",
+    // abilities.json pesa ~2 MB: guardamos solo lo derivado (perfil de daño y nombres por id).
+    const { damage, abilityNames } = await this.get(
+      "derived:abilities_v2",
       patch,
       TTL.constants,
       async () => {
-        const [abilities, heroAbilities] = [await c.abilities(), await c.heroAbilities()];
-        return computeDamageProfiles(Object.values(heroes), abilities, heroAbilities);
+        const [abilities, heroAbilities, abilityIds] = [await c.abilities(), await c.heroAbilities(), await c.abilityIds()];
+        const names: Record<string, string> = {};
+        for (const [id, key] of Object.entries(abilityIds)) {
+          const dname = abilities[key]?.dname;
+          if (dname) names[id] = dname;
+        }
+        return { damage: computeDamageProfiles(Object.values(heroes), abilities, heroAbilities), abilityNames: names };
       },
       "las habilidades de los héroes",
       mc,
@@ -191,7 +203,7 @@ export class DotaCoach {
     const profiles = index
       .all()
       .map((h) => buildProfile(h, damage[h.key] ?? { physical: 0.5, magical: 0.5, pure: 0 }));
-    this.constants = { patch, index, profiles, items, itemIds, fetchedAt: this.now() };
+    this.constants = { patch, index, profiles, items, itemIds, abilityNames, fetchedAt: this.now() };
     return this.constants;
   }
 
@@ -238,15 +250,20 @@ export class DotaCoach {
     const state = await this.start(mc);
     const c = await this.loadConstants(state.patch, mc);
     const notes = await this.get<PatchNotes>(`valve:notes:${state.patch}`, state.patch, TTL.notes, () => this.valve.notes(state.patch, "spanish"), "las notas del parche", mc);
-    const s = summarizePatchNotes(notes);
-    const named = (list: ChangeSummary[], nameOf: (id: number) => string) =>
-      list.map((x) => ({ ...x, name: nameOf(x.id) }));
-    const itemName = (id: number) => {
+    const s = summarizePatchNotes(notes, (id) => c.abilityNames[String(id)] ?? null);
+    const itemInfo = (id: number) => {
       const key = c.itemIds[String(id)];
-      return (key && c.items[key]?.dname) || `Ítem #${id}`;
+      const item = key ? c.items[key] : undefined;
+      return {
+        name: item?.dname || `Ítem #${id}`,
+        img: item?.img ? `https://cdn.cloudflare.steamstatic.com${item.img.split("?")[0]}` : undefined,
+      };
     };
-    const heroes = named(s.heroes, (id) => c.index.nameOf(id));
-    const items = named(s.items, itemName);
+    const heroes = s.heroes.map((x: ChangeSummary) => {
+      const h = c.index.byHeroId(x.id);
+      return { ...x, name: c.index.nameOf(x.id), img: h?.img, icon: h?.icon };
+    });
+    const items = s.items.map((x: ChangeSummary) => ({ ...x, ...itemInfo(x.id) }));
     return {
       data: {
         patch: state.patch,
@@ -347,7 +364,7 @@ export class DotaCoach {
     const c = await this.loadConstants(state.patch, mc);
     const allies = this.resolveMany(c.index, args.allies);
     const enemies = this.resolveMany(c.index, args.enemies);
-    const pool = this.resolveMany(c.index, args.myPool);
+    const pool = this.resolveMany(c.index, args.myPool ?? this.opts.pool);
     if (allies.length > 4) throw new DotaCoachError("Tu equipo ya tiene 5 héroes: no queda pick que recomendar.");
     if (enemies.length > 5) throw new DotaCoachError("El equipo enemigo no puede tener más de 5 héroes.");
     if (args.position !== undefined && (args.position < 1 || args.position > 5)) throw new DotaCoachError("La posición debe ser un número del 1 al 5.");
@@ -398,7 +415,7 @@ export class DotaCoach {
     const c = await this.loadConstants(state.patch, mc);
     const allies = this.resolveMany(c.index, args.allies);
     const enemies = this.resolveMany(c.index, args.enemies);
-    const pool = this.resolveMany(c.index, args.myPool);
+    const pool = this.resolveMany(c.index, args.myPool ?? this.opts.pool);
     const round = args.round ?? roundFromAllies(allies.length);
     const free = 5 - allies.length;
     const expected = Math.min(ROUND_PICKS[round], free);
@@ -552,6 +569,29 @@ export class DotaCoach {
     const rows = await this.get<RecentMatch[]>(`od:recent:${id}`, ANY_PATCH, TTL.recent, () => this.provider.getRecentMatches(id), "tus partidas recientes", mc);
     return {
       data: rows.map((r) => ({ ...r, hero: c.index.nameOf(r.hero_id), won: r.player_slot < 128 === r.radiant_win })),
+      meta: this.meta(state, mc, null),
+    };
+  }
+
+  /** Perfil del jugador (nombre, avatar y medalla) para "Mis partidas". */
+  async getPlayer(accountId?: number) {
+    const id = accountId ?? this.opts.accountId;
+    if (!id) throw new DotaCoachError("Falta tu Steam account ID (configúralo en Ajustes o en DOTA_ACCOUNT_ID).");
+    const mc = new MetaCollector();
+    const state = await this.start(mc);
+    const p = await this.get<PlayerProfile>(`od:player:${id}`, ANY_PATCH, TTL.player, () => this.provider.getPlayer(id), "tu perfil", mc);
+    if (!p.profile) {
+      throw new DotaCoachError(
+        `OpenDota no tiene datos de la cuenta ${id}. Revisa el número y que tu perfil de Dota tenga activado "Exponer datos públicos de partidas".`,
+      );
+    }
+    return {
+      data: {
+        accountId: id,
+        name: p.profile.personaname ?? `Jugador ${id}`,
+        avatar: p.profile.avatarfull ?? p.profile.avatarmedium ?? null,
+        rank: rankName(p.rank_tier, p.leaderboard_rank),
+      },
       meta: this.meta(state, mc, null),
     };
   }

@@ -6,13 +6,16 @@ interface Props {
   heroes: HeroInfo[];
   taken: Set<number>;
   onPick: (hero: HeroInfo) => void;
+  placeholder?: string;
+  /** Clases de ancho, p. ej. "w-72" (por defecto) o "w-full". */
+  widthClass?: string;
 }
 
 /**
  * Buscador de héroes (Combobox de Base UI). Busca por nombre o nombre interno,
  * sin importar mayúsculas, espacios ni guiones. Al elegir, se vacía para la siguiente búsqueda.
  */
-export function HeroSearch({ heroes, taken, onPick }: Props) {
+export function HeroSearch({ heroes, taken, onPick, placeholder = "Buscar héroe… (Enter para elegir)", widthClass = "w-72" }: Props) {
   const [query, setQuery] = useState("");
   return (
     <Combobox.Root
@@ -33,13 +36,13 @@ export function HeroSearch({ heroes, taken, onPick }: Props) {
       autoHighlight
       limit={12}
     >
-      <Combobox.InputGroup className="relative flex h-9 w-72 items-center rounded-md bg-ink-850 ring-1 ring-ink-600 focus-within:ring-gold">
+      <Combobox.InputGroup className={`relative flex h-9 ${widthClass} items-center rounded-md bg-ink-850 ring-1 ring-ink-600 focus-within:ring-gold`}>
         <svg viewBox="0 0 16 16" className="ml-2.5 size-4 shrink-0 text-ink-400" fill="none" stroke="currentColor" strokeWidth="1.6">
           <circle cx="7" cy="7" r="4.5" />
           <path d="m10.5 10.5 3 3" />
         </svg>
         <Combobox.Input
-          placeholder="Buscar héroe… (Enter para elegir)"
+          placeholder={placeholder}
           className="h-full w-full bg-transparent px-2 text-sm text-ink-100 outline-none placeholder:text-ink-400"
         />
       </Combobox.InputGroup>

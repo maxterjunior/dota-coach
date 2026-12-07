@@ -1,5 +1,6 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { fetch as tauriFetch } from "@tauri-apps/plugin-http";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { DotaCoach, MemoryStorage, type FetchLike } from "@dota-coach/core";
 import { TauriSqlStorage } from "./tauriStorage";
 
@@ -40,6 +41,7 @@ export async function createPlatform(): Promise<Platform> {
       fetch: (url, init) => tauriFetch(url, init),
       openDotaApiKey: config.openDotaApiKey ?? undefined,
       accountId: config.accountId ?? undefined,
+      pool: config.pool,
     });
     return { coach, config, mode: "tauri" };
   }
@@ -51,4 +53,23 @@ export async function createPlatform(): Promise<Platform> {
     httpOptions: __PROXY_HAS_OPENDOTA_KEY__ ? { minIntervalMs: 50 } : undefined,
   });
   return { coach, config: null, mode: "browser" };
+}
+
+/** Cambios que se pueden guardar en config.json (null borra la clave). */
+export interface ConfigChanges {
+  accountId?: number | null;
+  pool?: string[] | null;
+  openDotaApiKey?: string | null;
+}
+
+/** Guarda en config.json (vía Rust). Solo existe en la app de escritorio. */
+export async function saveConfig(changes: ConfigChanges): Promise<AppConfig> {
+  if (!isTauri()) throw new Error("Los ajustes solo se pueden guardar en la app de escritorio.");
+  return invoke<AppConfig>("save_config", { changes });
+}
+
+/** Abre un enlace en tu navegador. */
+export async function openExternal(url: string) {
+  if (isTauri()) await openUrl(url);
+  else window.open(url, "_blank", "noopener");
 }

@@ -14,7 +14,7 @@ Se usa desde Claude Code (servidor MCP) y, más adelante, desde una app de escri
 | 2 | Probarlo en Claude Code (`.mcp.json`) | ✅ |
 | 3 | App Tauri: pantalla Draft | ✅ |
 | 3b | Modo rondas (draft 2-2-1 de All Pick) | ✅ |
-| 4 | Pantallas Build, Parche y Mis partidas | pendiente |
+| 4 | Pantallas Build, Parche, Mis partidas y Ajustes | ✅ |
 | 5 | Modo integrado (MCP por HTTP desde la app) | solo planificado |
 
 ## Requisitos
@@ -103,6 +103,27 @@ La explicación está en `packages/core/src/recommender/rounds.ts` y los pesos p
 
 La primera vez del día, la ronda 1 descarga los matchups de los candidatos (unos 100 héroes) para medir qué tan "counteables" son: con API key tarda unos 30 segundos y después queda en caché.
 
+**Pantalla Build:** elige tu héroe, tu posición (opcional) y los rivales (o pulsa «Usar rivales del draft»). Muestra:
+
+- el winrate por rango,
+- los ítems más comprados en cada fase (inicio, early, mid, late), sin consumibles, componentes ni repetidos,
+- los ítems situacionales contra ese draft, con el motivo,
+- contra quién le va mejor y peor al héroe.
+
+En modo web se precarga con `#s=build&h=1&p=1&e=44,26`.
+
+**Pantalla Parche:** el parche vigente y la fecha en que salió. Lista los héroes y los ítems buffeados, nerfeados o con cambios mixtos; al abrir cada uno se ven sus líneas de cambio (▲ buff, ▼ nerf). Incluye los cambios generales, el enlace a las notas oficiales y el botón «Actualizar datos», que vacía la caché y vuelve a descargar todo. La clasificación buff/nerf es automática y aproximada.
+
+**Pantalla Mis partidas:** necesita tu Steam account ID (ver Ajustes). Muestra tu perfil, tu medalla y tus últimas 20 partidas. Al elegir una partida ves:
+
+- KDA, GPM, XPM, last hits, daño y wards, con tu percentil frente a otros jugadores del mismo héroe,
+- los timings de tus ítems grandes,
+- 3 cosas para mejorar.
+
+Los timings y algunos números requieren que OpenDota haya **parseado** la partida. Si no lo está, la app la manda a parsear: espera unos minutos y pulsa «Volver a consultar». En modo web se prueba con `#s=matches&acc=<account id>`.
+
+**Ajustes** (engranaje arriba a la derecha): Steam account ID (sirve el número, el SteamID64 o el enlace del perfil), tu pool de héroes y la API key de OpenDota. La key se escribe en un campo de contraseña y nunca se muestra. Se guardan en `config.json`, el mismo archivo que lee el servidor MCP. Si Claude Code ya tenía el servidor abierto, reconéctalo con `/mcp` para que lea los cambios. En modo web los ajustes no se pueden guardar.
+
 **Cómo obtiene los datos:** la app usa el mismo `core` que el servidor MCP. Las peticiones a internet pasan por el plugin HTTP de Tauri, lo que evita las restricciones CORS del navegador. La caché es el mismo `cache.db`, gracias a tauri-plugin-sql. Lo que consultes en Claude Code ya queda guardado para la app, y al revés.
 
 ## Configuración
@@ -122,8 +143,10 @@ El servidor busca un archivo **`config.json`** en la carpeta de datos del usuari
 ```
 
 - `openDotaApiKey` (opcional): sin key, OpenDota permite 60 peticiones por minuto y unas 3000 al día. Con key el límite es mucho mayor y las consultas van más rápido. Este archivo está **fuera del repositorio**, así que la key no se sube a git.
-- `pool` (opcional): héroes que sabes jugar. La app de escritorio les da un bonus en las recomendaciones.
-- `accountId` (opcional): tu Steam account ID de 32 bits, que es el número que aparece en tu perfil de OpenDota (`opendota.com/players/<número>`). `review_match` lo usa para saber qué jugador revisar.
+- `pool` (opcional): héroes que sabes jugar. Reciben un bonus en las recomendaciones, tanto en la app como en el servidor MCP.
+- `accountId` (opcional): tu Steam account ID de 32 bits, que es el número que aparece en tu perfil de OpenDota (`opendota.com/players/<número>`). `review_match` y la pantalla Mis partidas lo usan para saber qué jugador revisar.
+
+Lo más cómodo es editar todo esto desde **Ajustes** en la app de escritorio, que conserva el resto del archivo (por ejemplo, `dbPath`).
 
 También se pueden usar variables de entorno, que tienen prioridad sobre el archivo: `OPENDOTA_API_KEY`, `DOTA_ACCOUNT_ID`, `DOTA_COACH_DB` (ruta de la base de datos) y `DOTA_COACH_WEIGHTS` (ruta a un JSON de pesos).
 
