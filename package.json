@@ -8,10 +8,11 @@
   },
   "scripts": {
     "dev:mcp": "pnpm --filter @dota-coach/mcp-server dev",
-    "dev:desktop": "node -e \"console.log('La app de escritorio llega en la fase 3.')\"",
+    "dev:desktop": "pnpm --filter @dota-coach/desktop dev",
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck",
-    "build": "pnpm -r build"
+    "build": "pnpm -r build",
+    "dev:web": "pnpm --filter @dota-coach/desktop dev:web"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

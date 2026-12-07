@@ -12,7 +12,7 @@ Se usa desde Claude Code (servidor MCP) y, más adelante, desde una app de escri
 | --- | --- | --- |
 | 1 | Core + servidor MCP | ✅ |
 | 2 | Probarlo en Claude Code (`.mcp.json`) | ✅ |
-| 3 | App Tauri: pantalla Draft | pendiente |
+| 3 | App Tauri: pantalla Draft | ✅ |
 | 4 | Pantallas Build, Parche y Mis partidas | pendiente |
 | 5 | Modo integrado (MCP por HTTP desde la app) | solo planificado |
 
@@ -20,7 +20,8 @@ Se usa desde Claude Code (servidor MCP) y, más adelante, desde una app de escri
 
 - **Node.js 22.13 o superior** (usa el módulo `node:sqlite`, que viene incluido). Comprueba con `node -v`.
 - **pnpm 10** (`npm install -g pnpm`). Comprueba con `pnpm -v`.
-- **Rust** (solo a partir de la fase 3, para Tauri): https://rustup.rs
+- **Rust** (para la app de escritorio): https://rustup.rs. En Windows: `winget install Rustlang.Rustup`.
+- **Windows:** Visual Studio Build Tools con "Desarrollo de escritorio con C++" (el compilador de Rust lo necesita) y WebView2, que ya viene con Windows 10/11.
 
 ## Instalación
 
@@ -41,7 +42,9 @@ pnpm install
 | `pnpm test` | Ejecuta los tests (vitest) de todos los paquetes. |
 | `pnpm typecheck` | Solo revisión de tipos de TypeScript. |
 | `pnpm --filter @dota-coach/mcp-server smoke` | Prueba de punta a punta: compila, arranca el servidor como lo haría Claude Code y llama a cada herramienta con datos reales (usa una base de datos temporal). |
-| `pnpm dev:desktop` | Reservado para la app de escritorio (fase 3). |
+| `pnpm dev:desktop` | Abre la app de escritorio en modo desarrollo (Tauri + Vite, con recarga en caliente). La primera vez compila Rust y tarda unos minutos. |
+| `pnpm dev:web` | Solo la interfaz en el navegador (http://localhost:1420), sin Rust. Usa caché en memoria y no lee `config.json`. Sirve para trabajar en el diseño rápido. |
+| `pnpm --filter @dota-coach/desktop build:app` | Genera el instalador de la app (`packages/desktop/src-tauri/target/release/bundle/`). |
 
 ## Estructura
 
@@ -59,7 +62,31 @@ packages/
     src/coach.ts    Fachada DotaCoach: lo único que usan el servidor MCP y la app
     src/data/       Listas editables: alias, salvadas, reglas de ítems situacionales
   mcp-server/   Servidor MCP (stdio) + adaptador SQLite para Node
+  desktop/      App de escritorio: Tauri 2 + React + Vite + Base UI + Tailwind
+    src/lib/        platform.ts (arranca DotaCoach), tauriStorage.ts (SQLite vía plugin), estado del draft
+    src/components/ Pantalla Draft: slots, buscador, posición, grilla y panel de recomendaciones
+    src-tauri/      Parte nativa en Rust: plugins SQL y HTTP y el comando load_config
 ```
+
+## App de escritorio
+
+```bash
+pnpm dev:desktop
+```
+
+**Pantalla Draft:**
+
+- **Slots:** 5 aliados (verde) y 5 rivales (rojo). El slot activo brilla; haz clic en un slot para activarlo y pasa el mouse para ver la × que lo vacía.
+- **Elegir héroes:**
+  - Clic en la grilla: el héroe va al slot activo.
+  - Clic derecho: va al rival.
+  - Buscador (Combobox): escribe y pulsa Enter.
+- **Tu posición (1-5):** filtra las recomendaciones.
+- **Panel lateral:** top de recomendaciones con su puntaje y el motivo (botón "Elegir"), alertas del draft, funciones cubiertas o faltantes, reparto de daño y curva de poder de cada equipo. Abajo, el parche, la muestra y los avisos.
+- **Grilla:** los héroes recomendados tienen borde dorado.
+- **Draft guardado:** queda al cerrar la app. También se puede precargar desde la URL en modo web: `http://localhost:1420/#a=5,2&e=44,26&p=2` (ids de héroes aliados, enemigos y posición).
+
+**Cómo obtiene los datos:** la app usa el mismo `core` que el servidor MCP. Las peticiones a internet pasan por el plugin HTTP de Tauri, lo que evita las restricciones CORS del navegador. La caché es el mismo `cache.db`, gracias a tauri-plugin-sql. Lo que consultes en Claude Code ya queda guardado para la app, y al revés.
 
 ## Configuración
 
@@ -72,11 +99,13 @@ El servidor busca un archivo **`config.json`** en la carpeta de datos del usuari
 ```json
 {
   "openDotaApiKey": "tu-key-de-opendota",
-  "accountId": 123456789
+  "accountId": 123456789,
+  "pool": ["Puck", "Lina", "Invoker"]
 }
 ```
 
 - `openDotaApiKey` (opcional): sin key, OpenDota permite 60 peticiones por minuto y unas 3000 al día. Con key el límite es mucho mayor y las consultas van más rápido. Este archivo está **fuera del repositorio**, así que la key no se sube a git.
+- `pool` (opcional): héroes que sabes jugar. La app de escritorio les da un bonus en las recomendaciones.
 - `accountId` (opcional): tu Steam account ID de 32 bits, que es el número que aparece en tu perfil de OpenDota (`opendota.com/players/<número>`). `review_match` lo usa para saber qué jugador revisar.
 
 También se pueden usar variables de entorno, que tienen prioridad sobre el archivo: `OPENDOTA_API_KEY`, `DOTA_ACCOUNT_ID`, `DOTA_COACH_DB` (ruta de la base de datos) y `DOTA_COACH_WEIGHTS` (ruta a un JSON de pesos).

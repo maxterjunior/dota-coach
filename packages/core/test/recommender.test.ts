@@ -114,6 +114,12 @@ describe("positionFit", () => {
     expect(positionFit(profile(HEROES.am).hero, 1)).toBe(1);
     expect(positionFit(profile(HEROES.cm).hero, 5)).toBe(1);
   });
+  it("no recomienda supports puros para mid ni offlane", () => {
+    expect(positionFit(profile(HEROES.lion).hero, 2)).toBe(0);
+    expect(positionFit(profile(HEROES.lion).hero, 3)).toBe(0);
+    expect(positionFit(profile(HEROES.sniper).hero, 2)).toBeGreaterThan(0);
+    expect(positionFit(profile(HEROES.pudge).hero, 3)).toBeGreaterThan(0);
+  });
 });
 
 describe("powerCurve", () => {

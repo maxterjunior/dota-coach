@@ -134,12 +134,16 @@ export function powerCurve(rows: DurationRow[], w: Weights["powerCurve"]): Power
 export function positionFit(hero: HeroInfo, position?: number): number {
   if (!position) return 1;
   const has = (r: string) => hero.roles.includes(r);
+  // "Support puro": tiene el rol Support y no es Carry ni Durable. No se recomienda para mid ni offlane.
+  const pureSupport = has("Support") && !has("Carry") && !has("Durable");
   switch (position) {
     case 1:
       return has("Carry") ? 1 : 0;
     case 2:
+      if (pureSupport) return 0;
       return has("Carry") || has("Nuker") ? (has("Escape") ? 1 : 0.8) : 0;
     case 3:
+      if (pureSupport) return 0;
       return has("Initiator") || has("Durable") ? (has("Initiator") && has("Durable") ? 1 : 0.8) : 0;
     case 4:
     case 5:

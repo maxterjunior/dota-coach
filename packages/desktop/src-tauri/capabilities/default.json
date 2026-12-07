@@ -1,0 +1,19 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Permisos de la ventana principal",
+  "windows": ["main"],
+  "permissions": [
+    "core:default",
+    "sql:default",
+    "sql:allow-execute",
+    {
+      "identifier": "http:default",
+      "allow": [
+        { "url": "https://api.opendota.com/*" },
+        { "url": "https://raw.githubusercontent.com/*" },
+        { "url": "https://www.dota2.com/*" }
+      ]
+    }
+  ]
+}

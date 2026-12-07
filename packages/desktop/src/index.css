@@ -1,0 +1,60 @@
+@import "tailwindcss";
+
+/*
+ * Paleta oscura inspirada en Dota (sin assets oficiales): fondo casi negro,
+ * verde "Radiant" para aliados, rojo "Dire" para enemigos y dorado para acentos.
+ */
+@theme {
+  --color-ink-950: #08090b;
+  --color-ink-900: #0b0d10;
+  --color-ink-850: #101317;
+  --color-ink-800: #151a20;
+  --color-ink-700: #1d232b;
+  --color-ink-600: #2a323c;
+  --color-ink-500: #3a4450;
+  --color-ink-400: #5c6773;
+  --color-ink-300: #8b95a1;
+  --color-ink-200: #b9c1ca;
+  --color-ink-100: #e3e7eb;
+  --color-radiant: #6fae3f;
+  --color-radiant-dim: #2c4419;
+  --color-dire: #d0452f;
+  --color-dire-dim: #4a1c15;
+  --color-gold: #c8a45a;
+  --color-gold-dim: #5a4826;
+  --font-display: "Trajan Pro", "Cinzel", "Palatino Linotype", "Book Antiqua", Georgia, serif;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background:
+    radial-gradient(ellipse at top, rgb(200 164 90 / 0.06), transparent 60%),
+    var(--color-ink-900);
+  color: var(--color-ink-100);
+  font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+input {
+  user-select: text;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--color-ink-600);
+  border-radius: 999px;
+  border: 2px solid var(--color-ink-900);
+}
