@@ -28,7 +28,8 @@ function TeamRow({ team, ...p }: Props & { team: Team }) {
       <div className="grid grid-cols-5 gap-2">
         {p.state[team].map((id, i) => {
           const hero = id != null ? p.heroById.get(id) : undefined;
-          const active = p.state.active?.team === team && p.state.active.index === i;
+          // En tu equipo, el slot solo se resalta si lo marcaste: si no, el aliado va a su posición más probable.
+          const active = p.state.active?.team === team && p.state.active.index === i && (team === "enemies" || !!p.state.active.manual);
           return (
             <div
               key={i}

@@ -1,5 +1,6 @@
 import type { DotaCoach, HeroInfo } from "@dota-coach/core";
 import { useCallback, useMemo } from "react";
+import { useAsync } from "../lib/useAsync";
 import { roundInfo, useInsights } from "../lib/useCoachData";
 import { openPositions, useDraft } from "../lib/useDraft";
 import { DraftBoard } from "./DraftBoard";
@@ -11,7 +12,9 @@ import { ModeSwitch, RoundTracker } from "./RoundTracker";
 
 /** Pantalla Draft: slots, buscador, modo, posiciones, grilla y panel de recomendaciones. */
 export function DraftScreen({ coach, heroes, pool }: { coach: DotaCoach; heroes: HeroInfo[]; pool: string[] }) {
-  const draft = useDraft();
+  // Encaje de cada héroe por posición: un aliado elegido sin marcar slot va a su posición más probable.
+  const fits = useAsync(() => coach.heroPositionFits().then((r) => r.data), [coach]);
+  const draft = useDraft(fits.data);
   const { state } = draft;
   const heroById = useMemo(() => new Map(heroes.map((h) => [h.id, h])), [heroes]);
   const allies = state.allies.filter((x): x is number => x != null);
@@ -78,7 +81,7 @@ export function DraftScreen({ coach, heroes, pool }: { coach: DotaCoach; heroes:
               />
             )}
             <div className="ml-auto flex items-center gap-3">
-              <span className="text-[11px] text-ink-400">Tu equipo: cada slot es una posición · Clic derecho: rival</span>
+              <span className="text-[11px] text-ink-400">Aliado: va a su posición más probable (o al slot que marques) · Clic derecho: rival</span>
               <button
                 type="button"
                 onClick={draft.reset}
