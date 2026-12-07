@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Vulnerability } from "../src/recommender/recommendPick";
-import { recommendRound, roundFromAllies, vulnerability } from "../src/recommender/rounds";
+import { picksLeftInRound, recommendRound, roundFromAllies, vulnerability } from "../src/recommender/rounds";
 import { DEFAULT_WEIGHTS } from "../src/recommender/weights";
 import { HEROES, profile, rows } from "./helpers";
 
@@ -21,6 +21,9 @@ const base = { profiles, stats: new Map(), enemyMatchups: new Map(), allies: [],
 describe("roundFromAllies", () => {
   it("2-2-1: 0-1 aliados ⇒ ronda 1, 2-3 ⇒ ronda 2, 4 ⇒ ronda 3", () => {
     expect([0, 1, 2, 3, 4].map(roundFromAllies)).toEqual([1, 1, 2, 2, 3]);
+  });
+  it("si ya elegiste uno de la pareja, en la ronda falta 1 pick", () => {
+    expect([0, 1, 2, 3, 4, 5].map(picksLeftInRound)).toEqual([2, 1, 2, 1, 1, 0]);
   });
 });
 

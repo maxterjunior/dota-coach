@@ -1,5 +1,5 @@
 import {
-  ROUND_PICKS,
+  picksLeftInRound,
   roundFromAllies,
   type DotaCoach,
   type DraftAnalysis,
@@ -39,9 +39,7 @@ export interface Insights {
 
 /** Ronda actual y cuántos picks le tocan a tu equipo (modo rondas 2-2-1). */
 export function roundInfo(alliesPicked: number) {
-  const round = roundFromAllies(alliesPicked);
-  const picks = Math.min(ROUND_PICKS[round], 5 - alliesPicked);
-  return { round, picks };
+  return { round: roundFromAllies(alliesPicked), picks: picksLeftInRound(alliesPicked) };
 }
 
 /**

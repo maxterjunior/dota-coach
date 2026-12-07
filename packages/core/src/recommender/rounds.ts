@@ -42,6 +42,16 @@ export function roundFromAllies(alliesPicked: number): Round {
   return alliesPicked < 2 ? 1 : alliesPicked < 4 ? 2 : 3;
 }
 
+/**
+ * Picks que le faltan a tu equipo para cerrar la ronda actual. La ronda 1 termina con
+ * 2 héroes, la 2 con 4 y la 3 con 5: si ya elegiste uno de la pareja, falta 1.
+ */
+export function picksLeftInRound(alliesPicked: number): number {
+  const round = roundFromAllies(alliesPicked);
+  const end = round === 1 ? 2 : round === 2 ? 4 : 5;
+  return Math.max(0, end - alliesPicked);
+}
+
 /** Vulnerabilidad de un héroe a partir de SUS matchups (ver explicación arriba). */
 export function vulnerability(
   rows: MatchupRow[],

@@ -26,7 +26,7 @@ import { PatchService, summarizePatchNotes, type ChangeSummary } from "./patch";
 import { analyzeDraft, type DraftAnalysis } from "./recommender/analyzeDraft";
 import { recommendPick, type Recommendation, type Vulnerability } from "./recommender/recommendPick";
 import { buildPositionShares, positionFit, type PositionShares } from "./recommender/roles";
-import { recommendRound, roundFromAllies, ROUND_PICKS, vulnerability, type Round, type RoundResult } from "./recommender/rounds";
+import { picksLeftInRound, recommendRound, roundFromAllies, ROUND_PICKS, vulnerability, type Round, type RoundResult } from "./recommender/rounds";
 import { buildProfile, damageProfile, powerCurve, type DamageProfile, type HeroProfile, type PowerCurve } from "./recommender/roles";
 import { mergeWeights, type DeepPartial, type Weights } from "./recommender/weights";
 import { isParsed, pickPlayer, reviewMatch, type MatchReview } from "./review";
@@ -452,7 +452,7 @@ export class DotaCoach {
     const pool = this.resolveMany(c.index, args.myPool ?? this.opts.pool);
     const round = args.round ?? roundFromAllies(allies.length);
     const free = 5 - allies.length;
-    const expected = Math.min(ROUND_PICKS[round], free);
+    const expected = args.round ? Math.min(ROUND_PICKS[round], free) : picksLeftInRound(allies.length);
     const positions = [...new Set(args.positions)];
     if (free <= 0) throw new DotaCoachError("Tu equipo ya tiene 5 héroes.");
     if (positions.some((p) => !Number.isInteger(p) || p < 1 || p > 5)) throw new DotaCoachError("Las posiciones deben ser números del 1 al 5.");
