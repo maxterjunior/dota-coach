@@ -1,4 +1,4 @@
-import { HttpError } from "../errors";
+import { DotaCoachError, HttpError, hostOf, NetworkError } from "../errors";
 
 /**
  * Cliente HTTP con:
@@ -94,7 +94,13 @@ export class HttpClient {
         }
       } catch (err) {
         if (err instanceof HttpError && err.status !== 429 && err.status < 500) throw err;
-        lastError = err;
+        // Fallo de red (fetch rechazado o tiempo agotado): mensaje claro y sin la URL.
+        lastError =
+          err instanceof HttpError
+            ? err
+            : err instanceof SyntaxError
+              ? new DotaCoachError(`${hostOf(url)} devolvió una respuesta que no se pudo leer`)
+              : new NetworkError(hostOf(url), err instanceof Error && (err.name === "AbortError" || err.name === "TimeoutError"));
         if (attempt < this.o.retries) await this.o.sleep(this.backoff(attempt));
       }
     }

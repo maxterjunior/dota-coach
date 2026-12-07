@@ -3,7 +3,7 @@ import { HttpClient } from "../src/api/http";
 import { StratzClient } from "../src/api/stratz";
 import { ValvePatchClient } from "../src/api/valvePatches";
 import { DataCache } from "../src/cache";
-import { DataUnavailableError, HeroNotFoundError } from "../src/errors";
+import { DataUnavailableError, HeroNotFoundError, HttpError, NetworkError } from "../src/errors";
 import { HeroIndex } from "../src/heroes";
 import { classifyNote, PatchService } from "../src/patch";
 import { MemoryStorage } from "../src/storage/memory";
@@ -74,6 +74,26 @@ describe("DataCache", () => {
 });
 
 describe("HttpClient", () => {
+  it("los errores dicen el servidor y la causa, pero nunca la URL con la API key", async () => {
+    const url = "https://api.opendota.com/api/heroStats?api_key=SECRETA";
+    const forbidden = new HttpClient({ fetch: async () => json({}, 403), minIntervalMs: 0, sleep: noSleep });
+    const e1 = (await forbidden.getJson(url).catch((e: unknown) => e)) as Error;
+    expect(e1.message).toMatch(/api\.opendota\.com rechazó la petición/);
+    expect(e1.message).not.toContain("SECRETA");
+    expect((e1 as HttpError).url).not.toContain("SECRETA");
+
+    const offline = new HttpClient({
+      fetch: async () => {
+        throw new TypeError("fetch failed");
+      },
+      minIntervalMs: 0,
+      retries: 0,
+      sleep: noSleep,
+    });
+    const e2 = (await offline.getJson(url).catch((e: unknown) => e)) as Error;
+    expect(e2).toBeInstanceOf(NetworkError);
+    expect(e2.message).toMatch(/no hay conexión con api\.opendota\.com/);
+  });
   it("reintenta ante 5xx y luego tiene éxito", async () => {
     let n = 0;
     const http = new HttpClient({
