@@ -9,11 +9,29 @@ import { ANY_PATCH, type CacheEntry, type Storage } from "@dota-coach/core";
 export class TauriSqlStorage implements Storage {
   private constructor(private readonly db: Database) {}
 
-  static async open(path: string): Promise<TauriSqlStorage> {
+  /**
+   * Abre la base una sola vez por ruta. Si se abre dos veces en paralelo (React StrictMode
+   * ejecuta los efectos dos veces en desarrollo; también al guardar ajustes), los PRAGMA y
+   * CREATE TABLE simultáneos chocan y SQLite responde "database is locked".
+   */
+  static open(path: string): Promise<TauriSqlStorage> {
+    let opening = TauriSqlStorage.opened.get(path);
+    if (!opening) {
+      opening = TauriSqlStorage.doOpen(path);
+      opening.catch(() => TauriSqlStorage.opened.delete(path)); // si falla, se puede reintentar
+      TauriSqlStorage.opened.set(path, opening);
+    }
+    return opening;
+  }
+
+  private static readonly opened = new Map<string, Promise<TauriSqlStorage>>();
+
+  private static async doOpen(path: string): Promise<TauriSqlStorage> {
     const db = await Database.load(`sqlite:${path}`);
+    // busy_timeout primero, para que el cambio a WAL también espere si la base está ocupada.
+    await db.execute("PRAGMA busy_timeout = 5000");
     // WAL: el servidor MCP y la app pueden usar la base a la vez.
     await db.execute("PRAGMA journal_mode = WAL");
-    await db.execute("PRAGMA busy_timeout = 5000");
     await db.execute(
       "CREATE TABLE IF NOT EXISTS cache (key TEXT PRIMARY KEY, patch TEXT NOT NULL, fetched_at INTEGER NOT NULL, data TEXT NOT NULL)",
     );
