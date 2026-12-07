@@ -1,6 +1,7 @@
 import { FUNCTION_LABELS, type HeroInfo, type ResultMeta, type TeamAnalysis } from "@dota-coach/core";
 import type { Insights } from "../lib/useCoachData";
 import { HeroPortrait } from "./HeroPortrait";
+import { POSITION_NAMES } from "./PositionPicker";
 import { RoundPanel } from "./RoundPanel";
 
 interface Props extends Insights {
@@ -10,7 +11,10 @@ interface Props extends Insights {
   error: string | null;
   canPick: boolean;
   position: number | null;
-  onPick: (heroId: number) => void;
+  /** Posiciones de tu equipo sin héroe todavía. */
+  openPositions: number[];
+  /** Elige al héroe para tu equipo, en el slot de `position` si se indica. */
+  onPick: (heroId: number, position?: number) => void;
   mode: "libre" | "rondas";
   roundNumber: number;
   picksNeeded: number;
@@ -109,7 +113,7 @@ export function InsightsPanel(p: Props) {
           <SectionTitle>
             {p.mode === "rondas"
               ? `${p.picksNeeded > 1 ? "Parejas" : "Picks"} · ${p.roundNumber === 3 ? "last pick" : `ronda ${p.roundNumber}`}`
-              : `Recomendaciones${p.position ? ` · pos ${p.position}` : ""}`}
+              : `Recomendaciones${p.position ? ` · pos ${p.position}` : p.openPositions.length < 5 ? ` · pos ${p.openPositions.join(", ")}` : ""}`}
           </SectionTitle>
           {p.loading ? (
             <span className="animate-pulse text-[11px] text-ink-400">calculando…</span>
@@ -149,13 +153,20 @@ export function InsightsPanel(p: Props) {
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="truncate font-semibold">{r.name}</span>
+                        <span className="truncate font-semibold">
+                          {r.name}
+                          {!p.position && r.position && p.openPositions.length < 5 && (
+                            <span className="ml-1.5 font-display text-[11px] font-normal text-gold" title={POSITION_NAMES[r.position]}>
+                              pos {r.position}
+                            </span>
+                          )}
+                        </span>
                         <span className="font-mono text-xs text-gold">{r.score.toFixed(2)}</span>
                       </div>
                       <ScoreBar value={r.score} max={max} />
                       <button
                         type="button"
-                        onClick={() => p.onPick(r.heroId)}
+                        onClick={() => p.onPick(r.heroId, r.position)}
                         className="mt-1.5 rounded bg-radiant-dim px-2 py-0.5 text-[11px] font-medium text-radiant ring-1 ring-radiant/40 hover:bg-radiant/25"
                       >
                         Elegir

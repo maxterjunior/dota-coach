@@ -84,14 +84,15 @@ pnpm dev:desktop
 **Pantalla Draft:**
 
 - **Slots:** 5 aliados (verde) y 5 rivales (rojo). El slot activo brilla; haz clic en un slot para activarlo y pasa el mouse para ver la × que lo vacía.
+- **Posiciones de tu equipo:** cada slot aliado es una posición (Pos 1 carry … Pos 5 hard support). Activa el slot de la posición que va a jugar el aliado y elige al héroe. Para corregirla, usa el selector «P1 · Carry» de la esquina del slot: si la nueva posición ya tenía héroe, se intercambian.
 - **Elegir héroes:**
   - Clic en la grilla: el héroe va al slot activo.
   - Clic derecho: va al rival.
   - Buscador (Combobox): escribe y pulsa Enter.
-- **Tu posición (1-5):** filtra las recomendaciones.
+- **Tu posición (1-5):** filtra las recomendaciones (las posiciones ya ocupadas se ven tachadas). Si no la marcas, solo se recomiendan héroes que encajan en alguna posición libre de tu equipo, y cada uno indica en cuál («pos 4»); al elegirlo, va a ese slot.
 - **Panel lateral:** top de recomendaciones con su puntaje y el motivo (botón "Elegir"), alertas del draft, funciones cubiertas o faltantes, reparto de daño y curva de poder de cada equipo. Abajo, el parche, la muestra y los avisos.
 - **Grilla:** los héroes recomendados tienen borde dorado.
-- **Draft guardado:** queda al cerrar la app. También se puede precargar desde la URL en modo web: `http://localhost:1420/#a=5,2&e=44,26&p=2` (ids de héroes aliados, enemigos y posición; agrega `&m=rondas&r=3,5` para el modo rondas).
+- **Draft guardado:** queda al cerrar la app. También se puede precargar desde la URL en modo web: `http://localhost:1420/#a=5,0,0,0,26&e=44,26&p=2` (ids de héroes aliados por posición, con 0 para un hueco; enemigos; y tu posición; agrega `&m=rondas&r=3,5` para el modo rondas).
 
 **Modo rondas 2-2-1** (interruptor «Rondas 2-2-1»), para el draft de All Pick, donde cada equipo elige sin ver los picks del rival de esa ronda:
 
@@ -208,7 +209,7 @@ Después de cambiar el código: `pnpm build` y luego `/mcp` → reconectar (o re
 | `get_patch_info()` | Versión actual, fecha y héroes e ítems buffeados o nerfeados (clasificación automática). |
 | `get_hero_stats(hero)` | Winrate y pickrate por rango, roles, atributo y datos pro. |
 | `get_matchups(hero)` | Mejores y peores matchups, ponderados por muestra. |
-| `recommend_pick(allies, enemies, position?, my_pool?)` | Top 5 de picks con su puntaje y el motivo. |
+| `recommend_pick(allies, enemies, position?, open_positions?, my_pool?)` | Top 5 de picks con su puntaje y el motivo. Sin `position`, `open_positions` limita a héroes que encajan en las posiciones libres de tu equipo. |
 | `recommend_round(allies, enemies, positions, my_pool?, round?)` | Modo rondas 2-2-1: mejor pareja para las 2 posiciones de la ronda (o el last pick). |
 | `analyze_draft(allies, enemies)` | Funciones cubiertas y faltantes, reparto de daño y curva early/late de cada equipo. |
 | `suggest_build(hero, enemies, position?)` | Ítems por fase más ítems situacionales contra el draft enemigo. |

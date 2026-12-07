@@ -51,15 +51,24 @@ export function roundInfo(alliesPicked: number) {
 export function useInsights(
   coach: DotaCoach,
   heroes: HeroInfo[] | null,
-  opts: { allies: number[]; enemies: number[]; position: number | null; pool: string[]; mode: DraftMode; roundPositions: number[] },
+  opts: {
+    allies: number[];
+    enemies: number[];
+    position: number | null;
+    /** Posiciones de tu equipo sin héroe (modo libre, si no indicas tu posición). */
+    openPositions: number[];
+    pool: string[];
+    mode: DraftMode;
+    roundPositions: number[];
+  },
 ) {
   const [data, setData] = useState<Insights>({ recommendations: [], round: null, analysis: null, meta: null, elapsedMs: null });
   const [loading, setLoading] = useState(false);
   const [analysisLoading, setAnalysisLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const reqId = useRef(0);
-  const { allies, enemies, position, pool, mode, roundPositions } = opts;
-  const key = [allies, enemies, position, pool, mode, roundPositions].map(String).join("|");
+  const { allies, enemies, position, openPositions, pool, mode, roundPositions } = opts;
+  const key = [allies, enemies, position, openPositions, pool, mode, roundPositions].map(String).join("|");
 
   useEffect(() => {
     if (!heroes) return;
@@ -78,7 +87,7 @@ export function useInsights(
         let rec = null;
         let round = null;
         if (a.length < 5 && mode === "libre") {
-          rec = await coach.recommendPick({ allies: a, enemies: e, position: position ?? undefined, myPool: pool, limit: 6 });
+          rec = await coach.recommendPick({ allies: a, enemies: e, position: position ?? undefined, openPositions, myPool: pool, limit: 6 });
         }
         if (a.length < 5 && mode === "rondas" && roundPositions.length === roundInfo(a.length).picks) {
           round = await coach.recommendRound({ allies: a, enemies: e, positions: roundPositions, myPool: pool, limit: 5 });

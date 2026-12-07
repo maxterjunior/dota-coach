@@ -1,7 +1,7 @@
 import type { DotaCoach, HeroInfo } from "@dota-coach/core";
 import { useCallback, useMemo } from "react";
 import { roundInfo, useInsights } from "../lib/useCoachData";
-import { useDraft } from "../lib/useDraft";
+import { openPositions, useDraft } from "../lib/useDraft";
 import { DraftBoard } from "./DraftBoard";
 import { HeroGrid } from "./HeroGrid";
 import { HeroSearch } from "./HeroSearch";
@@ -17,10 +17,13 @@ export function DraftScreen({ coach, heroes, pool }: { coach: DotaCoach; heroes:
   const allies = state.allies.filter((x): x is number => x != null);
   const enemies = state.enemies.filter((x): x is number => x != null);
   const { round, picks: picksNeeded } = roundInfo(allies.length);
+  const open = openPositions(state.allies);
   const usedPositions = useMemo(
-    () => new Set(state.allyPositions.filter((p): p is number => p != null)),
-    [state.allyPositions],
+    () => new Set([1, 2, 3, 4, 5].filter((p) => !open.includes(p))),
+    [open.join(",")], // eslint-disable-line react-hooks/exhaustive-deps
   );
+  // Tu posición solo cuenta si su slot sigue libre; si no, se recomienda para las libres.
+  const myPosition = state.position && !usedPositions.has(state.position) ? state.position : null;
   const roundPositions = state.roundPositions
     .filter((p) => !usedPositions.has(p))
     .slice(0, picksNeeded)
@@ -29,7 +32,8 @@ export function DraftScreen({ coach, heroes, pool }: { coach: DotaCoach; heroes:
   const insights = useInsights(coach, heroes, {
     allies,
     enemies,
-    position: state.position,
+    position: myPosition,
+    openPositions: open,
     pool,
     mode: state.mode,
     roundPositions,
@@ -47,15 +51,22 @@ export function DraftScreen({ coach, heroes, pool }: { coach: DotaCoach; heroes:
     <div className="flex min-h-0 flex-1">
       <main className="flex min-w-0 flex-1 flex-col">
         <div className="space-y-3 border-b border-ink-700 bg-ink-900/60 px-5 pt-4 pb-4">
-          <DraftBoard state={state} heroById={heroById} onActivate={draft.activate} onClear={draft.clearSlot} />
+          <DraftBoard
+            state={state}
+            heroById={heroById}
+            onActivate={draft.activate}
+            onClear={draft.clearSlot}
+            onMoveAlly={draft.moveAlly}
+          />
           <div className="flex flex-wrap items-center gap-4">
             <ModeSwitch mode={state.mode} onChange={draft.setMode} />
             <HeroSearch heroes={heroes} taken={draft.taken} onPick={pick} />
             {state.mode === "libre" ? (
               <PositionPicker
                 label="Tu posición"
-                value={state.position ? [state.position] : []}
+                value={myPosition ? [myPosition] : []}
                 onChange={(v) => draft.setPosition(v[0] ?? null)}
+                disabled={usedPositions}
               />
             ) : (
               <PositionPicker
@@ -67,7 +78,7 @@ export function DraftScreen({ coach, heroes, pool }: { coach: DotaCoach; heroes:
               />
             )}
             <div className="ml-auto flex items-center gap-3">
-              <span className="text-[11px] text-ink-400">Clic: slot activo · Clic derecho: rival</span>
+              <span className="text-[11px] text-ink-400">Tu equipo: cada slot es una posición · Clic derecho: rival</span>
               <button
                 type="button"
                 onClick={draft.reset}
@@ -89,8 +100,9 @@ export function DraftScreen({ coach, heroes, pool }: { coach: DotaCoach; heroes:
         {...insights}
         heroById={heroById}
         canPick={allies.length < 5}
-        position={state.position}
-        onPick={(id) => draft.pick(id, "allies")}
+        position={myPosition}
+        openPositions={open}
+        onPick={(id, position) => draft.pick(id, "allies", position)}
         mode={state.mode}
         roundNumber={round}
         picksNeeded={picksNeeded}

@@ -5,8 +5,12 @@ import { useCallback, useEffect, useState } from "react";
  * próximo héroe que elijas), el modo y las posiciones. Se guarda en localStorage
  * para no perderlo al cerrar la app.
  *
+ * Los slots de tu equipo SON las posiciones: el slot i es la posición i + 1
+ * (0 = pos 1 carry … 4 = pos 5 hard support). Al marcar a qué posición va un aliado,
+ * las recomendaciones solo consideran las posiciones que siguen libres.
+ *
  * Modos:
- *  - "libre": recomienda un pick para "tu posición".
+ *  - "libre": recomienda un pick para "tu posición" (o para las posiciones libres).
  *  - "rondas": draft 2-2-1 de All Pick. En cada ronda eliges las posiciones que va a
  *    pickear tu equipo y la app recomienda la mejor pareja (o el last pick).
  */
@@ -15,14 +19,13 @@ export type Slots = (number | null)[];
 export type DraftMode = "libre" | "rondas";
 
 export interface DraftState {
+  /** Índice = posición − 1. */
   allies: Slots;
   enemies: Slots;
   active: { team: Team; index: number } | null;
   /** Modo libre: tu posición. */
   position: number | null;
   mode: DraftMode;
-  /** Posición asignada a cada slot aliado (se llena al elegir en modo rondas). */
-  allyPositions: (number | null)[];
   /** Modo rondas: posiciones que tu equipo va a pickear en la ronda actual. */
   roundPositions: number[];
 }
@@ -35,7 +38,6 @@ const empty = (): DraftState => ({
   active: { team: "allies", index: 0 },
   position: null,
   mode: "libre",
-  allyPositions: nulls(),
   roundPositions: [],
 });
 
@@ -48,15 +50,25 @@ function nextEmpty(slots: Slots, from = 0): number | null {
   return null;
 }
 
+/** Posiciones (1-5) de tu equipo que aún no tienen héroe. */
+export function openPositions(allies: Slots): number[] {
+  return [1, 2, 3, 4, 5].filter((p) => allies[p - 1] == null);
+}
+
 /**
  * Un draft se puede precargar desde la URL con ids de héroes, p. ej.
- * `#a=5,2&e=44,26,17&p=2&m=rondas` (aliados, enemigos, posición, modo).
+ * `#a=5,0,0,0,26&e=44,26,17&p=2&m=rondas` (aliados por posición, 0 = vacío; enemigos;
+ * tu posición; modo).
  */
 function fromHash(): DraftState | null {
   const params = new URLSearchParams(location.hash.slice(1));
   if (!params.has("a") && !params.has("e") && !params.has("m")) return null;
   const ids = (k: string): Slots => {
-    const list = (params.get(k) ?? "").split(",").map(Number).filter((n) => Number.isInteger(n) && n > 0).slice(0, 5);
+    const list = (params.get(k) ?? "")
+      .split(",")
+      .filter(Boolean)
+      .slice(0, 5)
+      .map((x) => (Number.isInteger(Number(x)) && Number(x) > 0 ? Number(x) : null));
     return [...list, ...Array(5 - list.length).fill(null)];
   };
   const p = Number(params.get("p"));
@@ -74,12 +86,31 @@ function fromHash(): DraftState | null {
   };
 }
 
+/**
+ * Versiones anteriores guardaban los aliados en orden de pick, con su posición aparte
+ * (`allyPositions`). Los pasa a su slot de posición; los que no tenían, a los huecos.
+ */
+function migrate(s: Partial<DraftState> & { allyPositions?: (number | null)[] }): Partial<DraftState> {
+  const { allyPositions, ...rest } = s;
+  if (!allyPositions || !s.allies) return rest;
+  const allies: Slots = nulls();
+  const unplaced: number[] = [];
+  s.allies.forEach((id, i) => {
+    if (id == null) return;
+    const p = allyPositions[i];
+    if (p && allies[p - 1] == null) allies[p - 1] = id;
+    else unplaced.push(id);
+  });
+  for (const id of unplaced) allies[nextEmpty(allies)!] = id;
+  return { ...rest, allies };
+}
+
 function load(): DraftState {
   const hashed = fromHash();
   if (hashed) return hashed;
   try {
-    const s = JSON.parse(localStorage.getItem(KEY) ?? "null") as Partial<DraftState> | null;
-    if (s && s.allies?.length === 5 && s.enemies?.length === 5) return { ...empty(), ...s };
+    const s = JSON.parse(localStorage.getItem(KEY) ?? "null") as (Partial<DraftState> & { allyPositions?: (number | null)[] }) | null;
+    if (s && s.allies?.length === 5 && s.enemies?.length === 5) return { ...empty(), ...migrate(s) };
   } catch {
     /* estado corrupto: empezamos de cero */
   }
@@ -95,32 +126,37 @@ export function useDraft() {
 
   const taken = new Set([...state.allies, ...state.enemies].filter((x): x is number => x != null));
 
-  /** Pone un héroe en el slot activo (o en el primer libre) y avanza al siguiente vacío. */
+  /**
+   * Pone un héroe en un slot y avanza al siguiente vacío. Para tu equipo, con `position`
+   * va al slot de esa posición (si está libre); si no, al slot activo o al primero libre.
+   */
   const pick = useCallback((heroId: number, team?: Team, position?: number) => {
     setState((s) => {
       if ([...s.allies, ...s.enemies].includes(heroId)) return s;
       const t: Team = team ?? s.active?.team ?? "allies";
       const slots = [...s[t]];
-      const index = !team && s.active?.team === t && slots[s.active.index] == null ? s.active.index : nextEmpty(slots);
+      const index =
+        t === "allies" && position && slots[position - 1] == null
+          ? position - 1
+          : s.active?.team === t && slots[s.active.index] == null
+            ? s.active.index
+            : nextEmpty(slots);
       if (index == null) return s;
       slots[index] = heroId;
-      const allyPositions = [...s.allyPositions];
-      if (t === "allies") allyPositions[index] = position ?? null;
       const next = nextEmpty(slots, index + 1);
       const other: Team = t === "allies" ? "enemies" : "allies";
       const otherNext = nextEmpty(s[other]);
       return {
         ...s,
         [t]: slots,
-        allyPositions,
-        // La posición ya elegida sale de la lista de la ronda.
-        roundPositions: position ? s.roundPositions.filter((p) => p !== position) : s.roundPositions,
+        // La posición ya ocupada sale de la lista de la ronda.
+        roundPositions: t === "allies" ? s.roundPositions.filter((p) => p !== index + 1) : s.roundPositions,
         active: next != null ? { team: t, index: next } : otherNext != null ? { team: other, index: otherNext } : null,
       };
     });
   }, []);
 
-  /** Elige varios aliados de una vez (la pareja de una ronda), cada uno con su posición. */
+  /** Elige varios aliados de una vez (la pareja de una ronda), cada uno en su posición. */
   const pickMany = useCallback(
     (picks: { heroId: number; position: number }[]) => {
       for (const p of picks) pick(p.heroId, "allies", p.position);
@@ -128,13 +164,26 @@ export function useDraft() {
     [pick],
   );
 
+  /** Cambia la posición de un aliado; si la nueva ya tenía héroe, intercambian lugares. */
+  const moveAlly = useCallback((from: number, toPosition: number) => {
+    setState((s) => {
+      const to = toPosition - 1;
+      if (from === to || to < 0 || to > 4) return s;
+      const allies = [...s.allies];
+      [allies[from], allies[to]] = [allies[to] ?? null, allies[from] ?? null];
+      // Si el slot activo quedó ocupado por el cambio, el activo pasa al primer hueco.
+      let active = s.active;
+      const free = nextEmpty(allies);
+      if (active?.team === "allies" && allies[active.index] != null && free != null) active = { team: "allies", index: free };
+      return { ...s, allies, active, roundPositions: s.roundPositions.filter((p) => allies[p - 1] == null) };
+    });
+  }, []);
+
   const clearSlot = useCallback((team: Team, index: number) => {
     setState((s) => {
       const slots = [...s[team]];
       slots[index] = null;
-      const allyPositions = [...s.allyPositions];
-      if (team === "allies") allyPositions[index] = null;
-      return { ...s, [team]: slots, allyPositions, active: { team, index } };
+      return { ...s, [team]: slots, active: { team, index } };
     });
   }, []);
 
@@ -150,5 +199,5 @@ export function useDraft() {
     [],
   );
 
-  return { state, taken, pick, pickMany, clearSlot, activate, setPosition, setMode, setRoundPositions, reset };
+  return { state, taken, pick, pickMany, moveAlly, clearSlot, activate, setPosition, setMode, setRoundPositions, reset };
 }

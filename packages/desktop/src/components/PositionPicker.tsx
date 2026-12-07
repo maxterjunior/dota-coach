@@ -9,6 +9,9 @@ export const POSITION_NAMES: Record<number, string> = {
   5: "Hard support",
 };
 
+/** Nombres cortos, para los slots del tablero. */
+export const POSITION_SHORT: Record<number, string> = { 1: "Carry", 2: "Mid", 3: "Offlane", 4: "Soft sup", 5: "Hard sup" };
+
 interface Props {
   label: string;
   value: number[];

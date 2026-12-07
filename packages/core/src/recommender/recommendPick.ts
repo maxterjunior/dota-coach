@@ -42,8 +42,11 @@ import type { Weights } from "./weights";
  * 5) META. (winrate − 50%) / metaScalePP, limitado a [-1, 1]. Desempata a favor de
  *    héroes fuertes en el parche.
  *
- * Limitaciones conocidas: no hay sinergia entre aliados (llegará con STRATZ) y la
- * posición se deduce solo de los roles.
+ * POSICIÓN. Con `position` solo entran héroes que encajan en ella. Sin `position` pero con
+ * `openPositions` (las que tu equipo aún no cubre), entran los que encajan en alguna, y
+ * cada recomendación indica la posición libre en la que mejor encaja.
+ *
+ * Limitación conocida: no hay sinergia entre aliados.
  */
 
 export interface RecommendInput {
@@ -55,6 +58,11 @@ export interface RecommendInput {
   allies: number[];
   enemies: number[];
   position?: number;
+  /**
+   * Posiciones que tu equipo aún no tiene cubiertas. Si no se indica `position`, solo entran
+   * héroes que encajan en alguna de ellas, y cada recomendación dice en cuál encaja mejor.
+   */
+  openPositions?: number[];
   pool?: number[];
   weights: Weights;
   limit?: number;
@@ -89,6 +97,8 @@ export interface Recommendation {
   heroId: number;
   name: string;
   score: number;
+  /** Posición en la que se recomienda (la pedida, o la libre en la que mejor encaja). */
+  position?: number;
   breakdown: { matchup: number; coverage: number; damageBalance: number; pool: number; meta: number; safety: number };
   covers: DraftFunction[];
   matchups: MatchupDetail[];
@@ -152,7 +162,7 @@ export function recommendPick(input: RecommendInput): Recommendation[] {
   for (const cand of input.profiles) {
     const id = cand.hero.id;
     if (taken.has(id)) continue;
-    const fit = positionFit(cand.hero, input.position, input.positionShares, w);
+    const { fit, position } = bestFit(cand.hero, input, w);
     if (fit === 0) continue;
 
     // 1) Matchup
@@ -211,6 +221,7 @@ export function recommendPick(input: RecommendInput): Recommendation[] {
       heroId: id,
       name: cand.hero.name,
       score: Math.round(score * 100) / 100,
+      position,
       breakdown: { matchup, coverage, damageBalance, pool: inPool, meta, safety },
       covers,
       matchups,
@@ -221,6 +232,19 @@ export function recommendPick(input: RecommendInput): Recommendation[] {
   }
 
   return results.sort((a, b) => b.score - a.score).slice(0, input.limit ?? 5);
+}
+
+/** Encaje del héroe con la posición pedida o, si no hay, con la mejor de las posiciones libres. */
+function bestFit(hero: HeroProfile["hero"], input: RecommendInput, w: Weights): { fit: number; position?: number } {
+  if (input.position) return { fit: positionFit(hero, input.position, input.positionShares, w), position: input.position };
+  const open = input.openPositions?.filter((p) => p >= 1 && p <= 5);
+  if (!open?.length) return { fit: 1 };
+  let best: { fit: number; position?: number } = { fit: 0 };
+  for (const p of open) {
+    const fit = positionFit(hero, p, input.positionShares, w);
+    if (fit > best.fit) best = { fit, position: p };
+  }
+  return best;
 }
 
 function explainSafety(safety: number, vuln?: Vulnerability): string[] {

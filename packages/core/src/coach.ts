@@ -390,7 +390,15 @@ export class DotaCoach {
     };
   }
 
-  async recommendPick(args: { allies?: string[]; enemies?: string[]; position?: number; myPool?: string[]; limit?: number }) {
+  async recommendPick(args: {
+    allies?: string[];
+    enemies?: string[];
+    position?: number;
+    /** Posiciones que tu equipo aún no tiene cubiertas (se usan si no hay `position`). */
+    openPositions?: number[];
+    myPool?: string[];
+    limit?: number;
+  }) {
     const mc = new MetaCollector();
     const state = await this.start(mc);
     const c = await this.loadConstants(state.patch, mc);
@@ -400,6 +408,8 @@ export class DotaCoach {
     if (allies.length > 4) throw new DotaCoachError("Tu equipo ya tiene 5 héroes: no queda pick que recomendar.");
     if (enemies.length > 5) throw new DotaCoachError("El equipo enemigo no puede tener más de 5 héroes.");
     if (args.position !== undefined && (args.position < 1 || args.position > 5)) throw new DotaCoachError("La posición debe ser un número del 1 al 5.");
+    const openPositions = [...new Set(args.openPositions ?? [])];
+    if (openPositions.some((p) => !Number.isInteger(p) || p < 1 || p > 5)) throw new DotaCoachError("Las posiciones libres deben ser números del 1 al 5.");
     const clash = allies.find((a) => enemies.some((e) => e.id === a.id));
     if (clash) throw new DotaCoachError(`${clash.name} no puede estar en los dos equipos.`);
 
@@ -407,7 +417,8 @@ export class DotaCoach {
     const stats = new Map(rows.map((r) => [r.id, { winrate: r.pub_pick ? r.pub_win / r.pub_pick : 0.5, games: r.pub_pick }]));
     const enemyMatchups = new Map<number, MatchupRow[]>();
     for (const e of enemies) enemyMatchups.set(e.id, await this.matchups(e.id, state.patch, mc));
-    const positionShares = args.position ? await this.positionShares(state.patch, mc) : undefined;
+    const usesPositions = !!args.position || (openPositions.length > 0 && openPositions.length < 5);
+    const positionShares = usesPositions ? await this.positionShares(state.patch, mc) : undefined;
 
     const recs: Recommendation[] = recommendPick({
       profiles: c.profiles,
@@ -416,6 +427,7 @@ export class DotaCoach {
       allies: allies.map((h) => h.id),
       enemies: enemies.map((h) => h.id),
       position: args.position,
+      openPositions: args.position ? undefined : openPositions,
       positionShares,
       pool: pool.map((h) => h.id),
       weights: this.weights,
@@ -427,7 +439,7 @@ export class DotaCoach {
     if (!enemies.length) mc.warnings.add("Sin enemigos elegidos, la recomendación se basa solo en tu equipo, tu pool y el meta.");
     const sample = [...enemyMatchups.values()].reduce((s, rs) => s + rs.reduce((a, r) => a + r.games_played, 0), 0);
     return {
-      data: { allies: allies.map((h) => h.name), enemies: enemies.map((h) => h.name), position: args.position ?? null, recommendations: recs },
+      data: { allies: allies.map((h) => h.name), enemies: enemies.map((h) => h.name), position: args.position ?? null, openPositions, recommendations: recs },
       meta: this.meta(state, mc, enemies.length ? sample : null),
     };
   }

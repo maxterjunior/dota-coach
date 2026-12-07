@@ -221,3 +221,27 @@ describe("recommendPick: cobertura", () => {
     expect(jugg.breakdown.coverage).toBeLessThan(0.3);
   });
 });
+
+describe("recommendPick con posiciones libres", () => {
+  it("sin posición propia, solo recomienda héroes que encajan en alguna posición libre", () => {
+    // Libres: 4 y 5 (supports). Anti-Mage, Sniper y Juggernaut no encajan.
+    const recs = recommendPick(input({ openPositions: [4, 5] }));
+    const ids = recs.map((r) => r.heroId);
+    expect(ids).toContain(5); // Crystal Maiden
+    expect(ids).not.toContain(1); // Anti-Mage
+    expect(ids).not.toContain(35); // Sniper
+    expect(recs.every((r) => r.position === 4 || r.position === 5)).toBe(true);
+  });
+
+  it("indica la posición libre en la que mejor encaja cada héroe", () => {
+    const recs = recommendPick(input({ openPositions: [1, 5] }));
+    expect(recs.find((r) => r.heroId === 1)?.position).toBe(1);
+    expect(recs.find((r) => r.heroId === 5)?.position).toBe(5);
+  });
+
+  it("la posición propia manda sobre las libres", () => {
+    const recs = recommendPick(input({ position: 1, openPositions: [4, 5] }));
+    expect(recs.map((r) => r.heroId)).toContain(1);
+    expect(recs.every((r) => r.position === 1)).toBe(true);
+  });
+});

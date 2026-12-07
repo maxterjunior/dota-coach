@@ -1,12 +1,15 @@
 import type { HeroInfo } from "@dota-coach/core";
 import type { DraftState, Team } from "../lib/useDraft";
 import { HeroPortrait } from "./HeroPortrait";
+import { POSITION_NAMES, POSITION_SHORT } from "./PositionPicker";
 
 interface Props {
   state: DraftState;
   heroById: Map<number, HeroInfo>;
   onActivate: (team: Team, index: number) => void;
   onClear: (team: Team, index: number) => void;
+  /** Mueve al aliado del slot `index` a otra posición (intercambia si estaba ocupada). */
+  onMoveAlly: (index: number, toPosition: number) => void;
 }
 
 const TEAM_STYLE = {
@@ -31,7 +34,15 @@ function TeamRow({ team, ...p }: Props & { team: Team }) {
               key={i}
               role="button"
               tabIndex={0}
-              aria-label={hero ? `${hero.name}, clic para activar` : `Slot ${i + 1} vacío`}
+              aria-label={
+                team === "allies"
+                  ? hero
+                    ? `${hero.name}, posición ${i + 1}`
+                    : `Posición ${i + 1} (${POSITION_NAMES[i + 1]}) vacía`
+                  : hero
+                    ? `${hero.name}, clic para activar`
+                    : `Slot ${i + 1} vacío`
+              }
               onClick={() => p.onActivate(team, i)}
               onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && p.onActivate(team, i)}
               className={`group relative overflow-hidden rounded-md bg-ink-800 ring-1 transition outline-none ${
@@ -41,10 +52,22 @@ function TeamRow({ team, ...p }: Props & { team: Team }) {
               {hero ? (
                 <>
                   <HeroPortrait hero={hero} />
-                  {team === "allies" && p.state.allyPositions[i] != null && (
-                    <span className="absolute top-1 left-1 rounded bg-ink-950/85 px-1 font-display text-[10px] text-gold">
-                      P{p.state.allyPositions[i]}
-                    </span>
+                  {team === "allies" && (
+                    <select
+                      value={i + 1}
+                      aria-label={`Posición de ${hero.name}`}
+                      title="Cambiar la posición (si está ocupada, se intercambian)"
+                      onClick={(e) => e.stopPropagation()}
+                      onKeyDown={(e) => e.stopPropagation()}
+                      onChange={(e) => p.onMoveAlly(i, Number(e.target.value))}
+                      className="absolute top-1 left-1 cursor-pointer appearance-none rounded bg-ink-950/85 px-1 font-display text-[10px] text-gold ring-1 ring-transparent outline-none hover:ring-gold/60 focus-visible:ring-gold"
+                    >
+                      {[1, 2, 3, 4, 5].map((pos) => (
+                        <option key={pos} value={pos} className="bg-ink-900 text-ink-100">
+                          P{pos} · {POSITION_SHORT[pos]}
+                        </option>
+                      ))}
+                    </select>
                   )}
                   <div className="absolute inset-x-0 bottom-0 truncate bg-gradient-to-t from-ink-950/95 to-transparent px-1.5 pt-4 pb-1 text-[11px] font-medium">
                     {hero.name}
@@ -62,8 +85,17 @@ function TeamRow({ team, ...p }: Props & { team: Team }) {
                   </button>
                 </>
               ) : (
-                <div className="flex aspect-[16/9] items-center justify-center text-ink-500">
-                  <span className={`text-lg ${active ? st.text : ""}`}>{active ? "▼" : "+"}</span>
+                <div className="flex aspect-[16/9] flex-col items-center justify-center gap-0.5 text-ink-500">
+                  {team === "allies" ? (
+                    <>
+                      <span className={`font-display text-sm ${active ? st.text : "text-ink-400"}`}>
+                        {active ? "▼ " : ""}Pos {i + 1}
+                      </span>
+                      <span className="text-[10px] tracking-wide uppercase">{POSITION_SHORT[i + 1]}</span>
+                    </>
+                  ) : (
+                    <span className={`text-lg ${active ? st.text : ""}`}>{active ? "▼" : "+"}</span>
+                  )}
                 </div>
               )}
             </div>
