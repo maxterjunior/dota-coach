@@ -33,6 +33,8 @@ export interface Insights {
   round: RoundResult | null;
   analysis: DraftAnalysis | null;
   meta: ResultMeta | null;
+  /** Milisegundos que tardaron las recomendaciones (incluye descargas si faltaban datos). */
+  elapsedMs: number | null;
 }
 
 /** Ronda actual y cuántos picks le tocan a tu equipo (modo rondas 2-2-1). */
@@ -45,15 +47,17 @@ export function roundInfo(alliesPicked: number) {
 /**
  * Recomendaciones + análisis del draft. Espera 350 ms después del último cambio
  * (para no pedir datos en cada clic) y descarta respuestas viejas si el draft cambió
- * mientras tanto.
+ * mientras tanto. Las recomendaciones se muestran apenas están listas; el análisis
+ * del draft (que puede necesitar descargar más datos) llega después, sin frenarlas.
  */
 export function useInsights(
   coach: DotaCoach,
   heroes: HeroInfo[] | null,
   opts: { allies: number[]; enemies: number[]; position: number | null; pool: string[]; mode: DraftMode; roundPositions: number[] },
 ) {
-  const [data, setData] = useState<Insights>({ recommendations: [], round: null, analysis: null, meta: null });
+  const [data, setData] = useState<Insights>({ recommendations: [], round: null, analysis: null, meta: null, elapsedMs: null });
   const [loading, setLoading] = useState(false);
+  const [analysisLoading, setAnalysisLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const reqId = useRef(0);
   const { allies, enemies, position, pool, mode, roundPositions } = opts;
@@ -62,11 +66,16 @@ export function useInsights(
   useEffect(() => {
     if (!heroes) return;
     const id = ++reqId.current;
+    const current = () => id === reqId.current;
     const keyOf = (heroId: number) => heroes.find((h) => h.id === heroId)?.key ?? String(heroId);
     const a = allies.map(keyOf);
     const e = enemies.map(keyOf);
     setLoading(true);
+    setAnalysisLoading(true);
     const timer = setTimeout(async () => {
+      // 1) Recomendaciones: se publican en cuanto están.
+      const t0 = performance.now();
+      let recMeta: ResultMeta | null = null;
       try {
         let rec = null;
         let round = null;
@@ -76,27 +85,39 @@ export function useInsights(
         if (a.length < 5 && mode === "rondas" && roundPositions.length === roundInfo(a.length).picks) {
           round = await coach.recommendRound({ allies: a, enemies: e, positions: roundPositions, myPool: pool, limit: 5 });
         }
-        const ana = a.length || e.length ? await coach.analyzeDraft({ allies: a, enemies: e }) : null;
-        if (id !== reqId.current) return;
-        const metas = [rec?.meta, round?.meta, ana?.meta].filter((m): m is ResultMeta => !!m);
-        const warnings = [...new Set(metas.flatMap((m) => m.warnings))];
-        const meta = metas[0] ?? null;
-        setData({
-          recommendations: rec?.data.recommendations ?? [],
-          round: round?.data ?? null,
-          analysis: ana?.data ?? null,
-          meta: meta ? { ...meta, warnings, stale: metas.some((m) => m.stale) } : null,
-        });
+        if (!current()) return;
+        recMeta = rec?.meta ?? round?.meta ?? null;
+        const elapsedMs = rec || round ? performance.now() - t0 : null;
+        setData((d) => ({ ...d, recommendations: rec?.data.recommendations ?? [], round: round?.data ?? null, meta: recMeta, elapsedMs }));
         setError(null);
       } catch (err) {
-        if (id === reqId.current) setError(err instanceof Error ? err.message : String(err));
+        if (current()) setError(err instanceof Error ? err.message : String(err));
       } finally {
-        if (id === reqId.current) setLoading(false);
+        if (current()) setLoading(false);
+      }
+      if (!current()) return;
+
+      // 2) Análisis del draft, después (comparte la cola de peticiones: así no le quita turno a lo anterior).
+      try {
+        const ana = a.length || e.length ? await coach.analyzeDraft({ allies: a, enemies: e }) : null;
+        if (!current()) return;
+        const metas = [recMeta, ana?.meta].filter((m): m is ResultMeta => !!m);
+        const warnings = [...new Set(metas.flatMap((m) => m.warnings))];
+        const meta = metas[0] ?? null;
+        setData((d) => ({
+          ...d,
+          analysis: ana?.data ?? null,
+          meta: meta ? { ...meta, warnings, stale: metas.some((m) => m.stale) } : null,
+        }));
+      } catch (err) {
+        if (current()) setError(err instanceof Error ? err.message : String(err));
+      } finally {
+        if (current()) setAnalysisLoading(false);
       }
     }, 350);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [coach, heroes, key]);
 
-  return { ...data, loading, error };
+  return { ...data, loading, analysisLoading, error };
 }

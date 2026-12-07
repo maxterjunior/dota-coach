@@ -609,6 +609,60 @@ export class DotaCoach {
     };
   }
 
+  /**
+   * Precarga en segundo plano los datos que usa el draft (matchups y winrate por duración)
+   * de los héroes que aparecieron en tus últimas partidas (los 10 de cada una). Así el
+   * cálculo de picks no tiene que descargarlos en pleno draft. El resto de héroes se
+   * descarga y queda en caché la primera vez que se usa.
+   *
+   * Pide los datos de a uno: como el cliente HTTP atiende en orden, una consulta del
+   * usuario solo espera a la petición en curso, no a toda la precarga.
+   * Se puede cancelar con `signal`. Los errores de un héroe no frenan al resto.
+   */
+  async prefetchRecentHeroes(opts: { matches?: number; signal?: AbortSignal } = {}): Promise<{ heroes: number; failed: number }> {
+    const id = this.opts.accountId;
+    if (!id) return { heroes: 0, failed: 0 };
+    const aborted = () => opts.signal?.aborted === true;
+    const mc = new MetaCollector();
+    const state = await this.start(mc);
+    await this.loadConstants(state.patch, mc);
+    await this.heroStatsRows(state.patch, mc);
+    if (this.stratz) await this.positionShares(state.patch, mc);
+
+    const recent = await this.get<RecentMatch[]>(`od:recent:${id}`, ANY_PATCH, TTL.recent, () => this.provider.getRecentMatches(id), "tus partidas recientes", mc);
+    const heroIds = new Set<number>();
+    for (const m of recent.slice(0, opts.matches ?? 5)) {
+      if (aborted()) return { heroes: 0, failed: 0 };
+      heroIds.add(m.hero_id);
+      try {
+        // Solo guardamos los héroes de la partida (la partida completa pesa ~250 KB).
+        const ids = await this.get<number[]>(
+          `od:matchHeroes:${m.match_id}`,
+          ANY_PATCH,
+          TTL.match,
+          async () => (await this.provider.getMatch(m.match_id)).players.map((p) => p.hero_id),
+          `los héroes de la partida ${m.match_id}`,
+          mc,
+        );
+        for (const h of ids) heroIds.add(h);
+      } catch {
+        // Sin el detalle de la partida, al menos queda tu héroe.
+      }
+    }
+
+    let failed = 0;
+    for (const heroId of heroIds) {
+      if (aborted()) break;
+      try {
+        await this.matchups(heroId, state.patch, mc);
+        await this.durations(heroId, state.patch, mc);
+      } catch {
+        failed++;
+      }
+    }
+    return { heroes: heroIds.size, failed };
+  }
+
   /** Perfil del jugador (nombre, avatar y medalla) para "Mis partidas". */
   async getPlayer(accountId?: number) {
     const id = accountId ?? this.opts.accountId;

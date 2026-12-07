@@ -6,6 +6,7 @@ import { RoundPanel } from "./RoundPanel";
 interface Props extends Insights {
   heroById: Map<number, HeroInfo>;
   loading: boolean;
+  analysisLoading: boolean;
   error: string | null;
   canPick: boolean;
   position: number | null;
@@ -16,6 +17,9 @@ interface Props extends Insights {
   roundPositions: number[];
   onPickPair: (picks: { heroId: number; position: number }[]) => void;
 }
+
+/** 0,4 s · 85 ms */
+const duration = (ms: number) => (ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toLocaleString("es", { maximumFractionDigits: 1 })} s`);
 
 const pct = (x: number) => `${Math.round(x * 100)}%`;
 const pp = (x: number) => `${x > 0 ? "+" : ""}${(x * 100).toFixed(1)} pp`;
@@ -107,7 +111,15 @@ export function InsightsPanel(p: Props) {
               ? `${p.picksNeeded > 1 ? "Parejas" : "Picks"} · ${p.roundNumber === 3 ? "last pick" : `ronda ${p.roundNumber}`}`
               : `Recomendaciones${p.position ? ` · pos ${p.position}` : ""}`}
           </SectionTitle>
-          {p.loading && <span className="animate-pulse text-[11px] text-ink-400">calculando…</span>}
+          {p.loading ? (
+            <span className="animate-pulse text-[11px] text-ink-400">calculando…</span>
+          ) : (
+            p.elapsedMs != null && (
+              <span className="font-mono text-[11px] text-ink-400" title="Tiempo del cálculo, incluidas las descargas si faltaban datos en caché">
+                {duration(p.elapsedMs)}
+              </span>
+            )
+          )}
         </div>
         {p.error && <div className="mb-2 rounded bg-dire-dim/60 px-2 py-1.5 text-xs text-dire">{p.error}</div>}
         {p.mode === "rondas" ? (
@@ -168,8 +180,11 @@ export function InsightsPanel(p: Props) {
       </section>
 
       {p.analysis && (
-        <section className="space-y-2">
-          <SectionTitle>Alertas del draft</SectionTitle>
+        <section className={`space-y-2 transition-opacity ${p.analysisLoading ? "opacity-60" : ""}`}>
+          <div className="flex items-baseline justify-between">
+            <SectionTitle>Alertas del draft</SectionTitle>
+            {p.analysisLoading && <span className="animate-pulse text-[11px] text-ink-400">actualizando…</span>}
+          </div>
           {p.analysis.alerts.length ? (
             <ul className="space-y-1.5">
               {p.analysis.alerts.map((a) => (

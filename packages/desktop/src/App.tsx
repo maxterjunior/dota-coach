@@ -32,6 +32,20 @@ function Loaded({ platform, onSaveConfig }: { platform: Platform; onSaveConfig: 
   const [settingsOpen, setSettingsOpen] = useState(() => new URLSearchParams(location.hash.slice(1)).has("ajustes"));
   useEffect(() => localStorage.setItem("dota-coach:screen", screen), [screen]);
 
+  // Precarga en segundo plano los datos de los héroes de tus últimas 5 partidas, para que
+  // el draft no tenga que descargarlos. Empieza cuando ya cargó la lista de héroes.
+  const ready = heroes != null;
+  useEffect(() => {
+    if (!ready) return;
+    const ctrl = new AbortController();
+    const t0 = performance.now();
+    platform.coach.prefetchRecentHeroes({ signal: ctrl.signal }).then(
+      (r) => r.heroes && console.info(`[dota-coach] precarga: ${r.heroes} héroes (${r.failed} con error) en ${Math.round(performance.now() - t0)} ms`),
+      (e) => console.warn("[dota-coach] precarga fallida:", e),
+    );
+    return () => ctrl.abort();
+  }, [platform, ready]);
+
   return (
     <div className="flex h-full flex-col">
       <Header patch={meta?.patch ?? null} mode={platform.mode} screen={screen} onScreen={setScreen} onSettings={() => setSettingsOpen(true)} />
