@@ -3,8 +3,10 @@
 Asistente de Dota 2 para **el draft, consultar builds y revisar partidas**, siempre con datos del parche actual.
 Se usa desde Claude Code (servidor MCP) y desde una app de escritorio para Windows (Tauri).
 
-> No ofrece asistencia en vivo durante la partida ni overlays sobre el juego (reglas de Valve).
-> Está pensado para usarse antes de jugar (draft) y después (revisión).
+> Durante la partida, el panel **En vivo** de la app de escritorio usa solo los datos de **tu** héroe que
+> Dota manda por Game State Integration (la función oficial de Valve): no lee la memoria del juego, no ve
+> nada del rival y no dibuja encima del juego, se muestra en la ventana de la app. Valve no apoya
+> herramientas de terceros en matchmaking: úsalo bajo tu criterio.
 
 ## Descargar
 
@@ -133,6 +135,16 @@ La primera vez del día, la ronda 1 descarga los matchups de los candidatos (uno
 En modo web se precarga con `#s=build&h=1&p=1&e=44,26`.
 
 **Pantalla Parche:** el parche vigente y la fecha en que salió. Lista los héroes y los ítems buffeados, nerfeados o con cambios mixtos; al abrir cada uno se ven sus líneas de cambio (▲ buff, ▼ nerf). Incluye los cambios generales, el enlace a las notas oficiales y el botón «Actualizar datos», que vacía la caché y vuelve a descargar todo. La clasificación buff/nerf es automática y aproximada.
+
+**Pantalla En vivo** (solo app de escritorio): mientras juegas, con tu oro, tus ítems y el reloj de la partida que manda Dota por Game State Integration (GSI) muestra:
+
+- **qué comprar ahora:** el siguiente ítem de la build del héroe y los que convienen contra el draft rival que marcaste en la pantalla Draft, con el oro que te falta (descontando los componentes que ya tienes);
+- **lo que viene** en el próximo minuto: stackeo (:53), runas de poder, recompensa y sabiduría, lotos y el cambio de día/noche (`packages/core/src/live.ts`);
+- tu oro, nivel, KDA, last hits, GPM y XPM.
+
+La app pasa sola a esta pantalla cuando termina el draft, y al acabar la partida abre su revisión en Mis partidas (se vuelve a consultar sola hasta que OpenDota la tenga y la parsee).
+
+Para activarlo: en la pantalla En vivo pulsa «Activar conexión» (copia `gamestate_integration_dotacoach.cfg` a la carpeta `cfg/gamestate_integration` de Dota) y en Steam agrega `-gamestateintegration` a las opciones de lanzamiento de Dota 2. La app escucha en `127.0.0.1:47001`. GSI no da nada del rival (lo comprobamos con `tools/gsi-probe`, que guarda lo que manda el juego): ni sus picks durante el draft, ni sus ítems o posiciones. Valve advierte que GSI puede bajar un poco los FPS.
 
 **Pantalla Mis partidas:** necesita tu Steam account ID (ver Ajustes). Muestra tu perfil, tu medalla y tus últimas 20 partidas. Al elegir una partida ves:
 
