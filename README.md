@@ -226,6 +226,7 @@ Después de cambiar el código: `pnpm build` y luego `/mcp` → reconectar (o re
 | `recommend_round(allies, enemies, positions, my_pool?, round?)` | Modo rondas 2-2-1: mejor pareja para las 2 posiciones de la ronda (o el last pick). |
 | `analyze_draft(allies, enemies)` | Funciones cubiertas y faltantes, reparto de daño y curva early/late de cada equipo. |
 | `suggest_build(hero, enemies, position?)` | Ítems por fase más ítems situacionales contra el draft enemigo. |
+| `get_recent_matches(account_id?, limit?)` | Tus últimas partidas (héroe, resultado, KDA, GPM/XPM) con su `match_id`. |
 | `review_match(match_id, account_id?, hero?)` | GPM/XPM, KDA, wards, timings y 3 puntos a mejorar. |
 | `refresh_data()` | Fuerza la actualización de todo. |
 
