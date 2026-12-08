@@ -1,5 +1,5 @@
 import { type DotaCoach, type HeroInfo } from "@dota-coach/core";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Button, Card, ErrorBox, fmtTime, ItemIcon, MetaFooter, pct, SectionTitle, Spinner } from "../components/ui";
 import { openExternal } from "../lib/platform";
 import { useAsync } from "../lib/useAsync";
@@ -26,9 +26,38 @@ function Stat({ label, value, sub }: { label: string; value: React.ReactNode; su
   );
 }
 
-function Review({ coach, matchId, accountId }: { coach: DotaCoach; matchId: number; accountId: number }) {
+/**
+ * Una partida recién terminada tarda unos minutos en aparecer en OpenDota, y más en
+ * quedar parseada (wards, timings). Con `fresh` se vuelve a consultar sola: cada minuto
+ * mientras dé error y cada 2 minutos mientras no esté parseada (hasta 15 intentos).
+ */
+function useFreshRetry(fresh: boolean, r: { error: string | null; data: { data: { parsed: boolean } } | null; loading: boolean; reload: () => void }) {
+  const [tries, setTries] = useState(0);
+  const waiting = fresh && !r.loading && tries < 15 && (r.error != null || (r.data != null && !r.data.data.parsed));
+  const delay = r.error ? 60_000 : 120_000;
+  const { reload } = r;
+  useEffect(() => {
+    if (!waiting) return;
+    const t = setTimeout(() => {
+      setTries((n) => n + 1);
+      reload();
+    }, delay);
+    return () => clearTimeout(t);
+  }, [waiting, delay, reload]);
+  return waiting;
+}
+
+function Review({ coach, matchId, accountId, fresh }: { coach: DotaCoach; matchId: number; accountId: number; fresh: boolean }) {
   const r = useAsync(() => coach.reviewMatch({ matchId, accountId }), [matchId, accountId]);
-  if (r.error) return <ErrorBox message={r.error} />;
+  const retrying = useFreshRetry(fresh, r);
+  if (r.error) {
+    return (
+      <div className="space-y-2">
+        <ErrorBox message={r.error} />
+        {retrying && <p className="text-xs text-ink-400">Si la partida acaba de terminar, OpenDota tarda unos minutos en tenerla: reintento en 1 minuto…</p>}
+      </div>
+    );
+  }
   if (!r.data) return <Spinner label="Analizando la partida…" />;
   const v = r.data.data;
   const bm = (k: string) => (v.benchmarks[k] !== undefined ? `percentil ${Math.round(v.benchmarks[k]! * 100)}` : undefined);
@@ -42,6 +71,7 @@ function Review({ coach, matchId, accountId }: { coach: DotaCoach; matchId: numb
           {fmtTime(v.durationSec)} · {v.role === "core" ? "core" : "support"}
         </span>
         <div className="ml-auto flex gap-2">
+          {!v.parsed && retrying && <span className="self-center text-[11px] text-ink-400">Esperando el análisis de OpenDota; se actualiza solo…</span>}
           {!v.parsed && <Button onClick={r.reload}>Volver a consultar</Button>}
           <Button onClick={() => openExternal(`https://www.opendota.com/matches/${v.matchId}`)}>OpenDota ↗</Button>
         </div>
@@ -94,15 +124,21 @@ export function MatchesScreen({
   coach,
   heroes,
   accountId,
+  focusMatchId,
   onOpenSettings,
 }: {
   coach: DotaCoach;
   heroes: HeroInfo[];
   accountId: number | null;
+  /** Partida recién terminada (por GSI): se abre su revisión aunque aún no esté en la lista. */
+  focusMatchId?: number | null;
   onOpenSettings: () => void;
 }) {
   const heroById = useMemo(() => new Map(heroes.map((h) => [h.id, h])), [heroes]);
-  const [selected, setSelected] = useState<number | null>(null);
+  const [selected, setSelected] = useState<number | null>(focusMatchId ?? null);
+  useEffect(() => {
+    if (focusMatchId) setSelected(focusMatchId);
+  }, [focusMatchId]);
   const data = useAsync(
     accountId
       ? async () => {
@@ -154,6 +190,19 @@ export function MatchesScreen({
           </div>
         </div>
         <ul className="min-h-0 flex-1 overflow-y-auto">
+          {focusMatchId && !list.some((m) => m.match_id === focusMatchId) && (
+            <li>
+              <button
+                type="button"
+                onClick={() => setSelected(focusMatchId)}
+                className={`flex w-full items-center border-l-2 px-4 py-3 text-left text-[13px] ${
+                  current === focusMatchId ? "border-gold bg-ink-800" : "border-transparent hover:bg-ink-850"
+                }`}
+              >
+                Partida recién terminada <span className="ml-auto text-[11px] text-ink-400">{focusMatchId}</span>
+              </button>
+            </li>
+          )}
           {list.map((m) => {
             const h = heroById.get(m.hero_id);
             const active = m.match_id === current;
@@ -187,7 +236,7 @@ export function MatchesScreen({
         </ul>
       </aside>
       <main className="min-w-0 flex-1 overflow-y-auto p-5">
-        {current ? <Review coach={coach} matchId={current} accountId={accountId} /> : <p className="text-ink-400">Elige una partida.</p>}
+        {current ? <Review key={current} coach={coach} matchId={current} accountId={accountId} fresh={current === focusMatchId} /> : <p className="text-ink-400">Elige una partida.</p>}
       </main>
     </div>
   );

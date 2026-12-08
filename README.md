@@ -3,8 +3,10 @@
 Asistente de Dota 2 para **el draft, consultar builds y revisar partidas**, siempre con datos del parche actual.
 Se usa desde Claude Code (servidor MCP) y desde una app de escritorio para Windows (Tauri).
 
-> No ofrece asistencia en vivo durante la partida ni overlays sobre el juego (reglas de Valve).
-> Está pensado para usarse antes de jugar (draft) y después (revisión).
+> Durante la partida, el panel **En vivo** de la app de escritorio usa solo los datos de **tu** héroe que
+> Dota manda por Game State Integration (la función oficial de Valve): no lee la memoria del juego, no ve
+> nada del rival y no dibuja encima del juego, se muestra en la ventana de la app. Valve no apoya
+> herramientas de terceros en matchmaking: úsalo bajo tu criterio.
 
 ## Descargar
 
@@ -134,6 +136,17 @@ En modo web se precarga con `#s=build&h=1&p=1&e=44,26`.
 
 **Pantalla Parche:** el parche vigente y la fecha en que salió. Lista los héroes y los ítems buffeados, nerfeados o con cambios mixtos; al abrir cada uno se ven sus líneas de cambio (▲ buff, ▼ nerf). Incluye los cambios generales, el enlace a las notas oficiales y el botón «Actualizar datos», que vacía la caché y vuelve a descargar todo. La clasificación buff/nerf es automática y aproximada.
 
+**Pantalla En vivo** (solo app de escritorio): mientras juegas, con tu oro, tus ítems y el reloj de la partida que manda Dota por Game State Integration (GSI) muestra:
+
+- **qué comprar ahora:** el siguiente ítem de la build del héroe y los que convienen contra el draft rival que marcaste en la pantalla Draft, con el oro que te falta (descontando los componentes que ya tienes);
+- **lo que viene** en el próximo minuto: stackeo (:53), runas de poder, recompensa y sabiduría, lotos y el cambio de día/noche (`packages/core/src/live.ts`);
+- tu oro, nivel, KDA, last hits, GPM y XPM;
+- **consejo de Claude:** con «Pedir consejo» (o en modo automático, cada 3 minutos de partida) le pide a **tu Claude Code** 2-3 acciones para los próximos minutos, a partir de un resumen de tu estado, el draft que marcaste, los ítems sugeridos y los eventos que vienen. No necesita API key: la app lanza `claude -p` sin herramientas ni servidores MCP, con la sesión que ya tienes iniciada (y el modelo que tengas por defecto), así que cuenta contra tu plan de Claude. Tarda unos 5 segundos. Claude solo sabe lo que le manda la app: nada del rival más allá de sus héroes (`packages/desktop/src/lib/aiCoach.ts`, `src-tauri/src/claude_code.rs`).
+
+La app pasa sola a esta pantalla cuando termina el draft, y al acabar la partida abre su revisión en Mis partidas (se vuelve a consultar sola hasta que OpenDota la tenga y la parsee).
+
+Para activarlo: en la pantalla En vivo pulsa «Activar conexión» (copia `gamestate_integration_dotacoach.cfg` a la carpeta `cfg/gamestate_integration` de Dota) y en Steam agrega `-gamestateintegration` a las opciones de lanzamiento de Dota 2. La app escucha en `127.0.0.1:47001`. GSI no da nada del rival (lo comprobamos con `tools/gsi-probe`, que guarda lo que manda el juego): ni sus picks durante el draft, ni sus ítems o posiciones. Valve advierte que GSI puede bajar un poco los FPS.
+
 **Pantalla Mis partidas:** necesita tu Steam account ID (ver Ajustes). Muestra tu perfil, tu medalla y tus últimas 20 partidas. Al elegir una partida ves:
 
 - KDA, GPM, XPM, last hits, daño y wards, con tu percentil frente a otros jugadores del mismo héroe,
@@ -142,7 +155,7 @@ En modo web se precarga con `#s=build&h=1&p=1&e=44,26`.
 
 Los timings y algunos números requieren que OpenDota haya **parseado** la partida. Si no lo está, la app la manda a parsear: espera unos minutos y pulsa «Volver a consultar». En modo web se prueba con `#s=matches&acc=<account id>`.
 
-**Ajustes** (engranaje arriba a la derecha): Steam account ID (sirve el número, el SteamID64 o el enlace del perfil), tu pool de héroes y la API key de OpenDota. La key se escribe en un campo de contraseña y nunca se muestra. Se guardan en `config.json`, el mismo archivo que lee el servidor MCP. Si Claude Code ya tenía el servidor abierto, reconéctalo con `/mcp` para que lea los cambios. En modo web los ajustes no se pueden guardar.
+**Ajustes** (engranaje arriba a la derecha): Steam account ID (sirve el número, el SteamID64 o el enlace del perfil), tu pool de héroes, la API key de OpenDota, el token de STRATZ y la API key de Anthropic (para los consejos de Claude). La key se escribe en un campo de contraseña y nunca se muestra. Se guardan en `config.json`, el mismo archivo que lee el servidor MCP. Si Claude Code ya tenía el servidor abierto, reconéctalo con `/mcp` para que lea los cambios. En modo web los ajustes no se pueden guardar.
 
 **Cómo obtiene los datos:** la app usa el mismo `core` que el servidor MCP. Las peticiones a internet pasan por el plugin HTTP de Tauri, lo que evita las restricciones CORS del navegador. La caché es el mismo `cache.db`, gracias a tauri-plugin-sql. Lo que consultes en Claude Code ya queda guardado para la app, y al revés.
 

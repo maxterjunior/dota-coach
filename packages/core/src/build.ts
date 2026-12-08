@@ -69,6 +69,8 @@ export interface BuildInput {
   /** 1..5 si se conoce; si no, se deduce de los roles. */
   position?: number;
   weights: Weights;
+  /** Ítems que ya no existen en el parche actual (ver removedItems.ts): nunca se sugieren. */
+  unavailable?: Set<string>;
 }
 
 export function heroRole(hero: HeroProfile, position?: number): "core" | "support" {
@@ -80,7 +82,7 @@ export function suggestBuild(input: BuildInput): BuildSuggestion {
   const role = heroRole(input.hero, input.position);
   const toItem = (id: string, count: number): BuildItem | null => {
     const key = input.itemIds[id];
-    if (!key) return null;
+    if (!key || input.unavailable?.has(key)) return null;
     const c = input.items[key];
     if (!c) return null;
     return { key, name: c.dname ?? key, cost: c.cost ?? null, count, img: c.img ? STEAM_CDN + c.img.split("?")[0] : undefined };
@@ -117,7 +119,7 @@ export function suggestBuild(input: BuildInput): BuildSuggestion {
       if (!reason) continue;
       for (const it of rule.items) {
         if (it.for !== "any" && it.for !== role) continue;
-        if (inBuild.has(it.key)) continue;
+        if (inBuild.has(it.key) || input.unavailable?.has(it.key)) continue;
         const c = input.items[it.key];
         if (!c) continue;
         const existing = situational.get(it.key);

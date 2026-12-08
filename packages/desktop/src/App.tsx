@@ -1,11 +1,13 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { DraftScreen } from "./components/DraftScreen";
 import { Header, type Screen } from "./components/Header";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { createPlatform, saveConfig, type ConfigChanges, type Platform } from "./lib/platform";
 import { UpdateBanner } from "./components/UpdateBanner";
+import { PHASE, useGsi } from "./lib/gsi";
 import { useHeroes, useOnline } from "./lib/useCoachData";
 import { BuildScreen } from "./screens/BuildScreen";
+import { LiveScreen } from "./screens/LiveScreen";
 import { MatchesScreen } from "./screens/MatchesScreen";
 import { PatchScreen } from "./screens/PatchScreen";
 
@@ -17,7 +19,7 @@ function Centered({ children }: { children: React.ReactNode }) {
 function initialScreen(): Screen {
   const fromHash = new URLSearchParams(location.hash.slice(1)).get("s");
   const saved = fromHash ?? localStorage.getItem("dota-coach:screen");
-  return saved === "build" || saved === "patch" || saved === "matches" ? saved : "draft";
+  return saved === "build" || saved === "patch" || saved === "matches" || saved === "live" ? saved : "draft";
 }
 
 /** En modo navegador no hay config.json: el account ID se puede pasar en la URL (#acc=123). */
@@ -33,6 +35,28 @@ function Loaded({ platform, onSaveConfig }: { platform: Platform; onSaveConfig: 
   const [screen, setScreen] = useState<Screen>(initialScreen);
   const [settingsOpen, setSettingsOpen] = useState(() => new URLSearchParams(location.hash.slice(1)).has("ajustes"));
   useEffect(() => localStorage.setItem("dota-coach:screen", screen), [screen]);
+
+  // Estado de tu partida por Game State Integration. Una vez por partida: al empezar (tras
+  // el draft) se abre el panel En vivo, y al terminar, la revisión en Mis partidas.
+  const gsi = useGsi();
+  const [reviewMatchId, setReviewMatchId] = useState<number | null>(null);
+  const autoSwitched = useRef(new Set<string>());
+  const openReview = useCallback((matchId: number) => {
+    setReviewMatchId(matchId);
+    setScreen("matches");
+  }, []);
+  useEffect(() => {
+    const s = gsi.state;
+    if (!s?.matchId) return;
+    const once = (tag: string, fn: () => void) => {
+      const key = `${s.matchId}:${tag}`;
+      if (autoSwitched.current.has(key)) return;
+      autoSwitched.current.add(key);
+      fn();
+    };
+    if (s.gameState === PHASE.preGame || s.gameState === PHASE.inProgress) once("start", () => setScreen("live"));
+    if (s.gameState === PHASE.postGame) once("end", () => openReview(Number(s.matchId)));
+  }, [gsi.state, openReview]);
 
   // Precarga en segundo plano los datos de los héroes de tus últimas 5 partidas, para que
   // el draft no tenga que descargarlos. Empieza cuando ya cargó la lista de héroes.
@@ -78,6 +102,16 @@ function Loaded({ platform, onSaveConfig }: { platform: Platform; onSaveConfig: 
       ) : (
         <>
           {screen === "draft" && <DraftScreen coach={platform.coach} heroes={heroes} pool={platform.config?.pool ?? []} />}
+          {screen === "live" && (
+            <LiveScreen
+              coach={platform.coach}
+              heroes={heroes}
+              gsi={gsi.state}
+              updatedAt={gsi.at}
+              desktop={platform.mode === "tauri"}
+              onReview={openReview}
+            />
+          )}
           {screen === "build" && <BuildScreen coach={platform.coach} heroes={heroes} />}
           {screen === "patch" && <PatchScreen coach={platform.coach} />}
           {screen === "matches" && (
@@ -85,6 +119,7 @@ function Loaded({ platform, onSaveConfig }: { platform: Platform; onSaveConfig: 
               coach={platform.coach}
               heroes={heroes}
               accountId={platform.config?.accountId ?? browserAccount(platform)}
+              focusMatchId={reviewMatchId}
               onOpenSettings={() => setSettingsOpen(true)}
             />
           )}

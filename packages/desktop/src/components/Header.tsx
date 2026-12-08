@@ -1,7 +1,8 @@
-export type Screen = "draft" | "build" | "patch" | "matches";
+export type Screen = "draft" | "live" | "build" | "patch" | "matches";
 
 const TABS: { id: Screen; label: string }[] = [
   { id: "draft", label: "Draft" },
+  { id: "live", label: "En vivo" },
   { id: "build", label: "Build" },
   { id: "patch", label: "Parche" },
   { id: "matches", label: "Mis partidas" },
