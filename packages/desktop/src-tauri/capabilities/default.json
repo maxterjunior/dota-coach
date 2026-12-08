@@ -16,8 +16,7 @@
         { "url": "https://api.opendota.com/*" },
         { "url": "https://api.stratz.com/*" },
         { "url": "https://raw.githubusercontent.com/*" },
-        { "url": "https://www.dota2.com/*" },
-        { "url": "https://api.anthropic.com/*" }
+        { "url": "https://www.dota2.com/*" }
       ]
     }
   ]

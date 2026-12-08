@@ -9,7 +9,7 @@ import {
   type WithMeta,
 } from "@dota-coach/core";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { askCoach, COACH_MODEL, type CoachInput } from "../lib/aiCoach";
+import { askCoach, type CoachInput, type CoachReply } from "../lib/aiCoach";
 import { Button, Card, ErrorBox, fmtTime, ItemIcon, MetaFooter, SectionTitle, Spinner } from "../components/ui";
 import { PHASE, phaseLabel, useGsiSetup, type GsiState } from "../lib/gsi";
 import { useAsync } from "../lib/useAsync";
@@ -137,8 +137,8 @@ const AUTO_KEY = "dota-coach:ai-auto";
 /** Cada cuánto pide consejo el modo automático, en segundos de reloj de la partida. */
 const AUTO_EVERY = 180;
 
-function AiCoach({ apiKey, input, inProgress, onOpenSettings }: { apiKey: string | null; input: CoachInput | null; inProgress: boolean; onOpenSettings: () => void }) {
-  const [advice, setAdvice] = useState<{ text: string; clock: number } | null>(null);
+function AiCoach({ input, inProgress }: { input: CoachInput | null; inProgress: boolean }) {
+  const [advice, setAdvice] = useState<(CoachReply & { clock: number }) | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [auto, setAuto] = useState(() => localStorage.getItem(AUTO_KEY) === "1");
@@ -148,18 +148,18 @@ function AiCoach({ apiKey, input, inProgress, onOpenSettings }: { apiKey: string
 
   const ask = useCallback(async () => {
     const i = inputRef.current;
-    if (!apiKey || !i) return;
+    if (!i) return;
     lastAsk.current = i.clock;
     setLoading(true);
     setError(null);
     try {
-      setAdvice({ text: await askCoach(apiKey, i), clock: i.clock });
+      setAdvice({ ...(await askCoach(i)), clock: i.clock });
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setLoading(false);
     }
-  }, [apiKey]);
+  }, []);
 
   // Modo automático: un consejo cada 3 minutos de partida (se detiene con la pausa).
   const clock = input?.clock ?? null;
@@ -172,46 +172,36 @@ function AiCoach({ apiKey, input, inProgress, onOpenSettings }: { apiKey: string
     <Card className="space-y-3 ring-gold/30">
       <div className="flex items-center gap-3">
         <SectionTitle className="mb-0">Consejo de Claude</SectionTitle>
-        {apiKey && (
-          <>
-            <label className="ml-auto flex items-center gap-1.5 text-[11px] text-ink-300">
-              <input
-                type="checkbox"
-                checked={auto}
-                onChange={(e) => {
-                  setAuto(e.target.checked);
-                  localStorage.setItem(AUTO_KEY, e.target.checked ? "1" : "0");
-                }}
-              />
-              Automático cada 3 min
-            </label>
-            <Button tone="gold" onClick={ask} disabled={loading || !input}>
-              {loading ? "Pensando…" : "Pedir consejo"}
-            </Button>
-          </>
-        )}
+        <label className="ml-auto flex items-center gap-1.5 text-[11px] text-ink-300">
+          <input
+            type="checkbox"
+            checked={auto}
+            onChange={(e) => {
+              setAuto(e.target.checked);
+              localStorage.setItem(AUTO_KEY, e.target.checked ? "1" : "0");
+            }}
+          />
+          Automático cada 3 min
+        </label>
+        <Button tone="gold" onClick={ask} disabled={loading || !input}>
+          {loading ? "Pensando…" : "Pedir consejo"}
+        </Button>
       </div>
-      {!apiKey ? (
-        <div className="flex items-center gap-3 text-sm text-ink-300">
-          <span>Para recibir consejos de Claude, agrega tu API key de Anthropic en Ajustes.</span>
-          <Button className="ml-auto" onClick={onOpenSettings}>
-            Abrir ajustes
-          </Button>
+      {error && <ErrorBox message={error} />}
+      {advice ? (
+        <div className={loading ? "opacity-60" : ""}>
+          <p className="text-[13px] leading-relaxed whitespace-pre-line text-ink-100">{advice.text}</p>
+          <p className="mt-2 text-[10px] text-ink-500">
+            Al minuto {fmtTime(Math.max(0, advice.clock))} · tu Claude Code{advice.model ? ` (${advice.model})` : ""}
+            {advice.durationMs ? ` · ${(advice.durationMs / 1000).toFixed(1)} s` : ""} · solo con tus datos y el draft que marcaste
+          </p>
         </div>
       ) : (
-        <>
-          {error && <ErrorBox message={error} />}
-          {advice ? (
-            <div className={loading ? "opacity-60" : ""}>
-              <p className="text-[13px] leading-relaxed whitespace-pre-line text-ink-100">{advice.text}</p>
-              <p className="mt-2 text-[10px] text-ink-500">
-                Al minuto {fmtTime(Math.max(0, advice.clock))} · {COACH_MODEL} · solo con tus datos y el draft que marcaste
-              </p>
-            </div>
-          ) : (
-            !error && <p className="text-sm text-ink-400">Pide un consejo o activa el modo automático. Cada consejo cuesta unos centavos de dólar.</p>
-          )}
-        </>
+        !error && (
+          <p className="text-sm text-ink-400">
+            Usa tu Claude Code (el comando <code>claude</code>, con tu sesión iniciada), sin API key. Pide un consejo o activa el modo automático.
+          </p>
+        )
       )}
     </Card>
   );
@@ -244,18 +234,14 @@ export function LiveScreen({
   gsi,
   updatedAt,
   desktop,
-  anthropicApiKey,
   onReview,
-  onOpenSettings,
 }: {
   coach: DotaCoach;
   heroes: HeroInfo[];
   gsi: GsiState | null;
   updatedAt: number | null;
   desktop: boolean;
-  anthropicApiKey: string | null;
   onReview: (matchId: number) => void;
-  onOpenSettings: () => void;
 }) {
   const heroById = useMemo(() => new Map(heroes.map((h) => [h.id, h])), [heroes]);
   const hero = gsi?.heroId ? heroById.get(gsi.heroId) : undefined;
@@ -356,12 +342,7 @@ export function LiveScreen({
         <Timers events={timers} />
       </div>
 
-      <AiCoach
-        apiKey={anthropicApiKey}
-        input={coachInput}
-        inProgress={gsi.gameState === PHASE.inProgress && !gsi.paused}
-        onOpenSettings={onOpenSettings}
-      />
+      <AiCoach input={coachInput} inProgress={gsi.gameState === PHASE.inProgress && !gsi.paused} />
     </div>
   );
 }

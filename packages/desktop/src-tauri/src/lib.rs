@@ -7,8 +7,10 @@
 //!  - el plugin opener (abrir enlaces en tu navegador),
 //!  - los plugins updater y process (buscar, instalar la versión nueva y reiniciar),
 //!  - los comandos `load_config` y `save_config`, que leen y guardan la configuración compartida,
-//!  - el receptor de Game State Integration (gsi.rs), que avisa cuándo termina tu partida.
+//!  - el receptor de Game State Integration (gsi.rs), con el estado de tu partida,
+//!  - el comando `ask_claude_code` (claude_code.rs), que pide consejos a tu Claude Code.
 
+mod claude_code;
 mod gsi;
 
 use serde::Serialize;
@@ -26,7 +28,6 @@ struct AppConfig {
     db_path: String,
     open_dota_api_key: Option<String>,
     stratz_api_token: Option<String>,
-    anthropic_api_key: Option<String>,
     account_id: Option<u64>,
     pool: Vec<String>,
 }
@@ -85,7 +86,6 @@ fn load_config(app: tauri::AppHandle) -> Result<AppConfig, String> {
         db_path: db_path.display().to_string(),
         open_dota_api_key: string_key(&json, "openDotaApiKey"),
         stratz_api_token: string_key(&json, "stratzApiToken"),
-        anthropic_api_key: string_key(&json, "anthropicApiKey"),
         account_id,
         pool: json
             .get("pool")
@@ -99,7 +99,7 @@ fn load_config(app: tauri::AppHandle) -> Result<AppConfig, String> {
 /// del archivo (por ejemplo, dbPath). Un valor null borra la clave.
 #[tauri::command]
 fn save_config(app: tauri::AppHandle, changes: Value) -> Result<AppConfig, String> {
-    const ALLOWED: [&str; 5] = ["openDotaApiKey", "stratzApiToken", "anthropicApiKey", "accountId", "pool"];
+    const ALLOWED: [&str; 4] = ["openDotaApiKey", "stratzApiToken", "accountId", "pool"];
     let dir = data_dir(&app)?;
     std::fs::create_dir_all(&dir).map_err(|e| format!("No pude crear {}: {e}", dir.display()))?;
     let config_path = dir.join("config.json");
@@ -130,7 +130,7 @@ pub fn run() {
             gsi::start(app.handle().clone());
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![load_config, save_config, gsi::gsi_status, gsi::gsi_set_enabled])
+        .invoke_handler(tauri::generate_handler![load_config, save_config, gsi::gsi_status, gsi::gsi_set_enabled, claude_code::ask_claude_code])
         .run(tauri::generate_context!())
         .expect("error al iniciar la app de Tauri");
 }

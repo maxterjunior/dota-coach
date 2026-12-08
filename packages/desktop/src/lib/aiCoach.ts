@@ -1,19 +1,15 @@
-import Anthropic from "@anthropic-ai/sdk";
+import { invoke } from "@tauri-apps/api/core";
 import type { NextItem, TimerEvent } from "@dota-coach/core";
-import { fetch as tauriFetch } from "@tauri-apps/plugin-http";
 
 /**
- * Consejo en vivo de Claude para el panel En vivo.
+ * Consejo en vivo para el panel En vivo, con TU Claude Code (sin API key): la app lanza
+ * `claude -p` sin herramientas ni MCP (src-tauri/src/claude_code.rs), con la sesión con la
+ * que ya iniciaste en Claude Code.
  *
  * Se le manda un resumen de lo que la app ya sabe: tu héroe y su estado (por Game State
  * Integration), el draft que marcaste, los ítems sugeridos y los eventos que vienen.
  * Claude no ve nada más del juego (ni al rival), así que el prompt le pide no inventar.
- *
- * La API key es la tuya (Ajustes → API key de Anthropic) y queda en config.json en tu PC.
- * Las peticiones salen por el plugin HTTP de Tauri, como el resto.
  */
-export const COACH_MODEL = "claude-opus-5-5";
-
 export interface CoachInput {
   patch: string | null;
   clock: number;
@@ -59,52 +55,18 @@ export function buildCoachPrompt(i: CoachInput): string {
   ].join("\n");
 }
 
-let client: { key: string; anthropic: Anthropic } | null = null;
-function clientFor(apiKey: string): Anthropic {
-  if (client?.key !== apiKey) {
-    client = {
-      key: apiKey,
-      anthropic: new Anthropic({
-        apiKey,
-        // Es una app de escritorio: la key es del propio usuario y no sale de su PC.
-        dangerouslyAllowBrowser: true,
-        fetch: (url, init) => tauriFetch(url, init),
-        maxRetries: 1,
-        timeout: 60_000,
-      }),
-    };
-  }
-  return client.anthropic;
+export interface CoachReply {
+  text: string;
+  /** Modelo que respondió (el que tengas por defecto en Claude Code). */
+  model: string | null;
+  durationMs: number | null;
 }
 
-/** Pide un consejo corto. Lanza un Error con un mensaje para mostrar si falla. */
-export async function askCoach(apiKey: string, input: CoachInput): Promise<string> {
+/** Pide un consejo a Claude Code. Lanza un Error con un mensaje para mostrar si falla. */
+export async function askCoach(input: CoachInput): Promise<CoachReply> {
   try {
-    const response = await clientFor(apiKey).beta.messages.create({
-      model: COACH_MODEL,
-      max_tokens: 4000,
-      // Consejo corto que tiene que llegar rápido: esfuerzo bajo.
-      output_config: { effort: "low" },
-      // Si el modelo declina por error, la API reintenta con el modelo de respaldo.
-      betas: ["server-side-fallback-2026-07-01"],
-      fallbacks: "default",
-      system: SYSTEM,
-      messages: [{ role: "user", content: buildCoachPrompt(input) }],
-    });
-    if (response.stop_reason === "refusal") throw new Error("Claude no quiso responder esta vez. Prueba de nuevo.");
-    const text = response.content
-      .filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === "text")
-      .map((b) => b.text)
-      .join("\n")
-      .trim();
-    if (!text) throw new Error("Claude no devolvió un consejo. Prueba de nuevo.");
-    return text;
+    return await invoke<CoachReply>("ask_claude_code", { system: SYSTEM, prompt: buildCoachPrompt(input) });
   } catch (e) {
-    if (e instanceof Anthropic.AuthenticationError) throw new Error("La API key de Anthropic no es válida: revísala en Ajustes.");
-    if (e instanceof Anthropic.PermissionDeniedError) throw new Error("Tu API key de Anthropic no tiene permiso para usar este modelo.");
-    if (e instanceof Anthropic.RateLimitError) throw new Error("Anthropic está limitando las peticiones: espera un momento.");
-    if (e instanceof Anthropic.APIConnectionError) throw new Error("No se pudo conectar con Anthropic: revisa tu conexión.");
-    if (e instanceof Anthropic.APIError) throw new Error(`Error de Anthropic (${e.status ?? "sin código"}). Prueba de nuevo.`);
-    throw e;
+    throw new Error(typeof e === "string" ? e : e instanceof Error ? e.message : String(e));
   }
 }

@@ -109,9 +109,7 @@ function Loaded({ platform, onSaveConfig }: { platform: Platform; onSaveConfig: 
               gsi={gsi.state}
               updatedAt={gsi.at}
               desktop={platform.mode === "tauri"}
-              anthropicApiKey={platform.config?.anthropicApiKey ?? null}
               onReview={openReview}
-              onOpenSettings={() => setSettingsOpen(true)}
             />
           )}
           {screen === "build" && <BuildScreen coach={platform.coach} heroes={heroes} />}

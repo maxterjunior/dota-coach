@@ -22,7 +22,6 @@ export function SettingsDialog({ open, onOpenChange, config, heroes, onSave }: P
   const [pool, setPool] = useState<string[]>([]);
   const [apiKey, setApiKey] = useState("");
   const [stratzToken, setStratzToken] = useState("");
-  const [anthropicKey, setAnthropicKey] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -32,7 +31,6 @@ export function SettingsDialog({ open, onOpenChange, config, heroes, onSave }: P
     setPool(config?.pool ?? []);
     setApiKey("");
     setStratzToken("");
-    setAnthropicKey("");
     setError(null);
   }, [open, config]);
 
@@ -51,7 +49,6 @@ export function SettingsDialog({ open, onOpenChange, config, heroes, onSave }: P
       const changes: ConfigChanges = { accountId: parsed, pool: poolHeroes.map((h) => h.name) };
       if (apiKey.trim()) changes.openDotaApiKey = apiKey.trim();
       if (stratzToken.trim()) changes.stratzApiToken = stratzToken.trim();
-      if (anthropicKey.trim()) changes.anthropicApiKey = anthropicKey.trim();
       await onSave(changes);
       onOpenChange(false);
     } catch (e) {
@@ -144,21 +141,6 @@ export function SettingsDialog({ open, onOpenChange, config, heroes, onSave }: P
             />
             <span className="block text-[11px] text-ink-500">
               Gratis en stratz.com/api. Sirve para saber en qué posición (1-5) se juega cada héroe; sin él se estima con sus roles.
-            </span>
-          </label>
-
-          <label className="block space-y-1">
-            <span className="text-xs font-semibold tracking-wider text-ink-200 uppercase">API key de Anthropic</span>
-            <input
-              type="password"
-              value={anthropicKey}
-              onChange={(e) => setAnthropicKey(e.target.value)}
-              placeholder={config?.anthropicApiKey ? "Configurada (escribe para reemplazarla)" : "Opcional"}
-              autoComplete="off"
-              className="h-9 w-full rounded-md bg-ink-900 px-3 text-sm ring-1 ring-ink-600 outline-none focus:ring-gold"
-            />
-            <span className="block text-[11px] text-ink-500">
-              Para los consejos de Claude en el panel En vivo (console.anthropic.com). Cada consejo cuesta unos centavos de dólar.
             </span>
           </label>
 

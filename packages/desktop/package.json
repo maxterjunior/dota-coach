@@ -13,7 +13,6 @@
     "tauri": "tauri"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.18.0",
     "@base-ui/react": "^1.9.0",
     "@dota-coach/core": "workspace:*",
     "@tauri-apps/api": "^2.13.0",
