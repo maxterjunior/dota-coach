@@ -6,7 +6,10 @@
 //!  - el plugin HTTP (peticiones a OpenDota/STRATZ/GitHub/Valve sin restricciones CORS),
 //!  - el plugin opener (abrir enlaces en tu navegador),
 //!  - los plugins updater y process (buscar, instalar la versión nueva y reiniciar),
-//!  - los comandos `load_config` y `save_config`, que leen y guardan la configuración compartida.
+//!  - los comandos `load_config` y `save_config`, que leen y guardan la configuración compartida,
+//!  - el receptor de Game State Integration (gsi.rs), que avisa cuándo termina tu partida.
+
+mod gsi;
 
 use serde::Serialize;
 use serde_json::Value;
@@ -121,7 +124,11 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
-        .invoke_handler(tauri::generate_handler![load_config, save_config])
+        .setup(|app| {
+            gsi::start(app.handle().clone());
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![load_config, save_config, gsi::gsi_status, gsi::gsi_set_enabled])
         .run(tauri::generate_context!())
         .expect("error al iniciar la app de Tauri");
 }
