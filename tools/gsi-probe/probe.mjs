@@ -20,6 +20,7 @@ mkdirSync(dir, { recursive: true });
 const file = join(dir, `${new Date().toISOString().replace(/[:.]/g, "-")}.jsonl`);
 
 let messages = 0;
+let requests = 0;
 let last = "";
 let lastState = "";
 let lastDraft = "";
@@ -92,9 +93,14 @@ const server = createServer((req, res) => {
   req.on("data", (c) => (body += c));
   req.on("end", () => {
     res.writeHead(200).end();
+    if (++requests === 1) console.log(`[${time()}] el juego se conectó (primer mensaje: ${body.length} bytes)`);
     try {
-      if (JSON.parse(body)?.auth?.token !== TOKEN) return; // no viene de nuestra config
+      if (JSON.parse(body)?.auth?.token !== TOKEN) {
+        console.log(`[${time()}] mensaje ignorado: no trae el token de nuestra config`);
+        return;
+      }
     } catch {
+      console.log(`[${time()}] mensaje ignorado: no es JSON (${body.length} bytes)`);
       return;
     }
     handle(body);
@@ -110,7 +116,7 @@ server.listen(PORT, "127.0.0.1", () => {
 process.on("SIGINT", () => {
   const enemy = myTeam === "team2" ? "team3" : myTeam === "team3" ? "team2" : null;
   console.log("\n--- Resumen ---");
-  console.log(`Mensajes distintos: ${messages}`);
+  console.log(`Peticiones recibidas: ${requests} · mensajes distintos: ${messages}`);
   console.log(`Secciones recibidas: ${[...keysSeen].join(", ") || "ninguna"}`);
   console.log(`Campos del draft: ${[...draftKeysSeen].join(", ") || "no llegó la sección draft"}`);
   if (enemy) {
