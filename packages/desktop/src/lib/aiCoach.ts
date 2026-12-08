@@ -30,6 +30,8 @@ export interface CoachInput {
   nextCore: NextItem[];
   nextCounter: NextItem[];
   timers: TimerEvent[];
+  /** Ítems que ya no existen en el parche actual: Claude no debe recomendarlos. */
+  removedItems: string[];
 }
 
 const SYSTEM = `Eres un coach de Dota 2 que acompaña a un jugador durante su partida, desde una segunda pantalla.
@@ -52,7 +54,10 @@ export function buildCoachPrompt(i: CoachInput): string {
     `Siguientes ítems de la build: ${i.nextCore.map(item).join("; ") || "—"}.`,
     `Ítems contra el draft rival: ${i.nextCounter.map(item).join("; ") || "—"}.`,
     `Próximos eventos: ${i.timers.map((t) => `${t.label} en ${t.inSec}s`).join("; ") || "ninguno en el próximo minuto"}.`,
-  ].join("\n");
+    i.removedItems.length ? `Ítems que ya NO existen en este parche (no los recomiendes): ${i.removedItems.join(", ")}.` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
 }
 
 export interface CoachReply {

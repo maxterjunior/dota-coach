@@ -248,6 +248,7 @@ export function LiveScreen({
   const { allies, enemies, position } = draftContext();
   const enemyHeroes = enemies.map((id) => heroById.get(id)).filter((h): h is HeroInfo => !!h);
   const enemyNames = enemyHeroes.map((e) => e.name);
+  const removedItems = useAsync(() => coach.removedItemNames(), [coach]);
   const plan = useAsync(
     hero ? () => coach.liveItemPlan({ hero: hero.name, enemies: enemyNames, position: position ?? undefined }) : null,
     [coach, hero?.name, enemyNames.join(","), position],
@@ -287,6 +288,7 @@ export function LiveScreen({
         nextCore: core,
         nextCounter: counter,
         timers,
+        removedItems: removedItems.data ?? [],
       }
     : null;
   const stale = updatedAt != null && Date.now() - updatedAt > 60_000;

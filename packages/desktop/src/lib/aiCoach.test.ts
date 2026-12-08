@@ -25,6 +25,7 @@ describe("buildCoachPrompt", () => {
       nextCore: [{ key: "bfury", name: "Battle Fury", cost: 4100, remaining: 1600, affordable: false, why: "Ítem núcleo más comprado" }],
       nextCounter: [],
       timers: [{ id: "power", label: "Runa de poder", at: 360, inSec: 14 }],
+      removedItems: ["Eternal Shroud"],
     });
     expect(text).toContain("Reloj 5:46");
     expect(text).toContain("de noche");
@@ -32,5 +33,6 @@ describe("buildCoachPrompt", () => {
     expect(text).toContain("Battle Fury (faltan 1600 de oro");
     expect(text).toContain("Rivales: Lina, Dazzle");
     expect(text).toContain("Runa de poder en 14s");
+    expect(text).toContain("NO existen en este parche (no los recomiendes): Eternal Shroud");
   });
 });

@@ -2,6 +2,7 @@ import { ConstantsClient } from "./api/constants";
 import { HttpClient, type FetchLike } from "./api/http";
 import { OpenDotaProvider } from "./api/opendota";
 import type { ItemParts, LiveItemPlan } from "./live";
+import { itemChanges, removedItemIds, type ItemChanges } from "./removedItems";
 import { StratzClient, type SynergyRow } from "./api/stratz";
 import type {
   ConstAbility,
@@ -607,9 +608,56 @@ export class DotaCoach {
       enemies: enemies.map((e) => this.profileOf(c, e.id)),
       position: args.position,
       weights: this.weights,
+      unavailable: await this.removedItems(state.patch, mc),
     });
     mc.warnings.add("Los ítems por fase salen de partidas de alto nivel registradas por OpenDota.");
     return { data: { ...build, hero }, meta: this.meta(state, mc, build.sampleSize) };
+  }
+
+  private removed: { patch: string; keys: Set<string> } | null = null;
+
+  /**
+   * Ítems eliminados del juego (claves de dotaconstants), según las notas de parche de
+   * Valve desde 2023. Los cambios de cada parche se guardan para siempre (las notas de un
+   * parche viejo no cambian); la primera vez son unas 30 peticiones a dota2.com.
+   * Si falla, se sigue sin filtrar y se avisa.
+   */
+  private async removedItems(patch: string, mc: MetaCollector): Promise<Set<string>> {
+    if (this.removed?.patch === patch) return this.removed.keys;
+    const c = await this.loadConstants(patch, mc);
+    try {
+      const list = await this.get("valve:patchlist", patch, TTL.notes, () => this.valve.list(), "la lista de parches", mc);
+      const since = Date.UTC(2023, 0, 1) / 1000;
+      const versions = list.filter((p) => p.patch_timestamp >= since).sort((a, b) => a.patch_timestamp - b.patch_timestamp);
+      const changes: ItemChanges[] = [];
+      for (const v of versions) {
+        const current = v.patch_number === patch;
+        changes.push(
+          await this.get(
+            `valve:itemChanges:${v.patch_number}`,
+            ANY_PATCH,
+            current ? TTL.notes : Number.POSITIVE_INFINITY,
+            async () => itemChanges(await this.valve.notes(v.patch_number, "english")),
+            `las notas del parche ${v.patch_number}`,
+            mc,
+          ),
+        );
+      }
+      const keys = new Set([...removedItemIds(changes)].map((id) => c.itemIds[String(id)]).filter((k): k is string => !!k));
+      this.removed = { patch, keys };
+      return keys;
+    } catch {
+      mc.warnings.add("No se pudo revisar qué ítems se eliminaron en los últimos parches: alguna sugerencia podría ser un ítem que ya no existe.");
+      return new Set();
+    }
+  }
+
+  /** Nombres de los ítems eliminados del juego (para avisarle a la IA). */
+  async removedItemNames(): Promise<string[]> {
+    const mc = new MetaCollector();
+    const state = await this.start(mc);
+    const c = await this.loadConstants(state.patch, mc);
+    return [...(await this.removedItems(state.patch, mc))].map((k) => c.items[k]?.dname ?? k).sort();
   }
 
   /**
@@ -699,6 +747,9 @@ export class DotaCoach {
     await this.loadConstants(state.patch, mc);
     await this.heroStatsRows(state.patch, mc);
     if (this.stratz) await this.positionShares(state.patch, mc);
+    // Ítems eliminados (la primera vez son unas 30 notas de parche): así la build y el panel
+    // en vivo no tienen que esperarlas.
+    await this.removedItems(state.patch, mc);
 
     const recent = await this.get<RecentMatch[]>(`od:recent:${id}`, ANY_PATCH, TTL.recent, () => this.provider.getRecentMatches(id), "tus partidas recientes", mc);
     const heroIds = new Set<number>();
