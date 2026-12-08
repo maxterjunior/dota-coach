@@ -1,5 +1,15 @@
-import { nextItems, upcomingTimers, type DotaCoach, type HeroInfo, type NextItem } from "@dota-coach/core";
-import { useMemo } from "react";
+import {
+  nextItems,
+  upcomingTimers,
+  type DotaCoach,
+  type HeroInfo,
+  type LiveItemPlan,
+  type NextItem,
+  type TimerEvent,
+  type WithMeta,
+} from "@dota-coach/core";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { askCoach, COACH_MODEL, type CoachInput } from "../lib/aiCoach";
 import { Button, Card, ErrorBox, fmtTime, ItemIcon, MetaFooter, SectionTitle, Spinner } from "../components/ui";
 import { PHASE, phaseLabel, useGsiSetup, type GsiState } from "../lib/gsi";
 import { useAsync } from "../lib/useAsync";
@@ -12,12 +22,17 @@ import { useAsync } from "../lib/useAsync";
  */
 
 /** Rivales y tu posición guardados en la pantalla Draft (mismo localStorage). */
-function draftContext(): { enemies: number[]; position: number | null } {
+function draftContext(): { allies: number[]; enemies: number[]; position: number | null } {
   try {
-    const d = JSON.parse(localStorage.getItem("dota-coach:draft") ?? "{}") as { enemies?: (number | null)[]; position?: number | null };
-    return { enemies: (d.enemies ?? []).filter((x): x is number => x != null), position: d.position ?? null };
+    const d = JSON.parse(localStorage.getItem("dota-coach:draft") ?? "{}") as {
+      allies?: (number | null)[];
+      enemies?: (number | null)[];
+      position?: number | null;
+    };
+    const ids = (xs?: (number | null)[]) => (xs ?? []).filter((x): x is number => x != null);
+    return { allies: ids(d.allies), enemies: ids(d.enemies), position: d.position ?? null };
   } catch {
-    return { enemies: [], position: null };
+    return { allies: [], enemies: [], position: null };
   }
 }
 
@@ -98,27 +113,19 @@ function ItemList({ title, items, empty, highlight }: { title: string; items: Ne
   );
 }
 
-function NextItems({ coach, hero, gsi, enemies, position }: { coach: DotaCoach; hero: HeroInfo; gsi: GsiState; enemies: HeroInfo[]; position: number | null }) {
-  const enemyNames = enemies.map((e) => e.name);
-  const plan = useAsync(
-    () => coach.liveItemPlan({ hero: hero.name, enemies: enemyNames, position: position ?? undefined }),
-    [coach, hero.name, enemyNames.join(","), position],
-  );
-  const gold = gsi.gold ?? 0;
-  const core = plan.data ? nextItems(plan.data.data, gsi.items, gold, "build") : [];
-  const counter = plan.data ? nextItems(plan.data.data, gsi.items, gold, "situational") : [];
+type Plan = ReturnType<typeof useAsync<WithMeta<LiveItemPlan>>>;
+
+function NextItems({ plan, core, counter, hasEnemies }: { plan: Plan; core: NextItem[]; counter: NextItem[]; hasEnemies: boolean }) {
   return (
     <Card className="space-y-3">
       <SectionTitle>Qué comprar ahora</SectionTitle>
-      {enemies.length === 0 && (
-        <p className="text-[11px] text-ink-400">Marca los rivales en la pantalla Draft para tener en cuenta los ítems situacionales.</p>
-      )}
+      {!hasEnemies && <p className="text-[11px] text-ink-400">Marca los rivales en la pantalla Draft para tener en cuenta los ítems situacionales.</p>}
       {plan.error && <ErrorBox message={plan.error} />}
       {!plan.data && !plan.error && <Spinner label="Armando la build…" />}
       {plan.data && (
         <>
           <ItemList title="Siguiente de la build" items={core} empty="Ya tienes los ítems de la build." highlight />
-          {enemies.length > 0 && <ItemList title="Contra su draft" items={counter} empty="Nada en especial contra este draft." />}
+          {hasEnemies && <ItemList title="Contra su draft" items={counter} empty="Nada en especial contra este draft." />}
         </>
       )}
       {plan.data && <MetaFooter meta={plan.data.meta} />}
@@ -126,8 +133,91 @@ function NextItems({ coach, hero, gsi, enemies, position }: { coach: DotaCoach; 
   );
 }
 
-function Timers({ clock }: { clock: number }) {
-  const events = upcomingTimers(clock);
+const AUTO_KEY = "dota-coach:ai-auto";
+/** Cada cuánto pide consejo el modo automático, en segundos de reloj de la partida. */
+const AUTO_EVERY = 180;
+
+function AiCoach({ apiKey, input, inProgress, onOpenSettings }: { apiKey: string | null; input: CoachInput | null; inProgress: boolean; onOpenSettings: () => void }) {
+  const [advice, setAdvice] = useState<{ text: string; clock: number } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [auto, setAuto] = useState(() => localStorage.getItem(AUTO_KEY) === "1");
+  const lastAsk = useRef<number | null>(null);
+  const inputRef = useRef(input);
+  inputRef.current = input;
+
+  const ask = useCallback(async () => {
+    const i = inputRef.current;
+    if (!apiKey || !i) return;
+    lastAsk.current = i.clock;
+    setLoading(true);
+    setError(null);
+    try {
+      setAdvice({ text: await askCoach(apiKey, i), clock: i.clock });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setLoading(false);
+    }
+  }, [apiKey]);
+
+  // Modo automático: un consejo cada 3 minutos de partida (se detiene con la pausa).
+  const clock = input?.clock ?? null;
+  useEffect(() => {
+    if (!auto || !inProgress || loading || clock == null) return;
+    if (lastAsk.current == null || clock - lastAsk.current >= AUTO_EVERY || clock < lastAsk.current) void ask();
+  }, [auto, inProgress, loading, clock, ask]);
+
+  return (
+    <Card className="space-y-3 ring-gold/30">
+      <div className="flex items-center gap-3">
+        <SectionTitle className="mb-0">Consejo de Claude</SectionTitle>
+        {apiKey && (
+          <>
+            <label className="ml-auto flex items-center gap-1.5 text-[11px] text-ink-300">
+              <input
+                type="checkbox"
+                checked={auto}
+                onChange={(e) => {
+                  setAuto(e.target.checked);
+                  localStorage.setItem(AUTO_KEY, e.target.checked ? "1" : "0");
+                }}
+              />
+              Automático cada 3 min
+            </label>
+            <Button tone="gold" onClick={ask} disabled={loading || !input}>
+              {loading ? "Pensando…" : "Pedir consejo"}
+            </Button>
+          </>
+        )}
+      </div>
+      {!apiKey ? (
+        <div className="flex items-center gap-3 text-sm text-ink-300">
+          <span>Para recibir consejos de Claude, agrega tu API key de Anthropic en Ajustes.</span>
+          <Button className="ml-auto" onClick={onOpenSettings}>
+            Abrir ajustes
+          </Button>
+        </div>
+      ) : (
+        <>
+          {error && <ErrorBox message={error} />}
+          {advice ? (
+            <div className={loading ? "opacity-60" : ""}>
+              <p className="text-[13px] leading-relaxed whitespace-pre-line text-ink-100">{advice.text}</p>
+              <p className="mt-2 text-[10px] text-ink-500">
+                Al minuto {fmtTime(Math.max(0, advice.clock))} · {COACH_MODEL} · solo con tus datos y el draft que marcaste
+              </p>
+            </div>
+          ) : (
+            !error && <p className="text-sm text-ink-400">Pide un consejo o activa el modo automático. Cada consejo cuesta unos centavos de dólar.</p>
+          )}
+        </>
+      )}
+    </Card>
+  );
+}
+
+function Timers({ events }: { events: TimerEvent[] }) {
   return (
     <Card className="space-y-2">
       <SectionTitle>Lo que viene</SectionTitle>
@@ -154,16 +244,28 @@ export function LiveScreen({
   gsi,
   updatedAt,
   desktop,
+  anthropicApiKey,
   onReview,
+  onOpenSettings,
 }: {
   coach: DotaCoach;
   heroes: HeroInfo[];
   gsi: GsiState | null;
   updatedAt: number | null;
   desktop: boolean;
+  anthropicApiKey: string | null;
   onReview: (matchId: number) => void;
+  onOpenSettings: () => void;
 }) {
   const heroById = useMemo(() => new Map(heroes.map((h) => [h.id, h])), [heroes]);
+  const hero = gsi?.heroId ? heroById.get(gsi.heroId) : undefined;
+  const { allies, enemies, position } = draftContext();
+  const enemyHeroes = enemies.map((id) => heroById.get(id)).filter((h): h is HeroInfo => !!h);
+  const enemyNames = enemyHeroes.map((e) => e.name);
+  const plan = useAsync(
+    hero ? () => coach.liveItemPlan({ hero: hero.name, enemies: enemyNames, position: position ?? undefined }) : null,
+    [coach, hero?.name, enemyNames.join(","), position],
+  );
   if (!desktop) return <div className="p-5 text-sm text-ink-400">El panel en vivo solo funciona en la app de escritorio.</div>;
   if (!gsi || !gsi.matchId) {
     return (
@@ -173,10 +275,34 @@ export function LiveScreen({
     );
   }
 
-  const hero = gsi.heroId ? heroById.get(gsi.heroId) : undefined;
-  const { enemies, position } = draftContext();
-  const enemyHeroes = enemies.map((id) => heroById.get(id)).filter((h): h is HeroInfo => !!h);
   const clock = gsi.clockTime ?? 0;
+  const gold = gsi.gold ?? 0;
+  const core = plan.data ? nextItems(plan.data.data, gsi.items, gold, "build") : [];
+  const counter = plan.data ? nextItems(plan.data.data, gsi.items, gold, "situational") : [];
+  const timers = upcomingTimers(clock);
+  const coachInput: CoachInput | null = hero
+    ? {
+        patch: plan.data?.meta.patch ?? null,
+        clock,
+        phase: phaseLabel(gsi.gameState),
+        daytime: gsi.daytime,
+        hero: hero.name,
+        position,
+        level: gsi.level,
+        alive: gsi.alive,
+        gold: gsi.gold,
+        kda: [gsi.kills ?? 0, gsi.deaths ?? 0, gsi.assists ?? 0],
+        lastHits: gsi.lastHits,
+        gpm: gsi.gpm,
+        xpm: gsi.xpm,
+        items: gsi.items.map((k) => plan.data?.data.parts[k]?.name ?? k),
+        allies: allies.map((id) => heroById.get(id)?.name).filter((n): n is string => !!n && n !== hero.name),
+        enemies: enemyNames,
+        nextCore: core,
+        nextCounter: counter,
+        timers,
+      }
+    : null;
   const stale = updatedAt != null && Date.now() - updatedAt > 60_000;
 
   return (
@@ -220,15 +346,22 @@ export function LiveScreen({
 
       <div className="grid grid-cols-2 gap-4">
         {hero ? (
-          <NextItems coach={coach} hero={hero} gsi={gsi} enemies={enemyHeroes} position={position} />
+          <NextItems plan={plan} core={core} counter={counter} hasEnemies={enemyHeroes.length > 0} />
         ) : (
           <Card>
             <SectionTitle>Qué comprar ahora</SectionTitle>
             <p className="text-sm text-ink-400">Aparece cuando elijas tu héroe.</p>
           </Card>
         )}
-        <Timers clock={clock} />
+        <Timers events={timers} />
       </div>
+
+      <AiCoach
+        apiKey={anthropicApiKey}
+        input={coachInput}
+        inProgress={gsi.gameState === PHASE.inProgress && !gsi.paused}
+        onOpenSettings={onOpenSettings}
+      />
     </div>
   );
 }

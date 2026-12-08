@@ -26,6 +26,7 @@ struct AppConfig {
     db_path: String,
     open_dota_api_key: Option<String>,
     stratz_api_token: Option<String>,
+    anthropic_api_key: Option<String>,
     account_id: Option<u64>,
     pool: Vec<String>,
 }
@@ -84,6 +85,7 @@ fn load_config(app: tauri::AppHandle) -> Result<AppConfig, String> {
         db_path: db_path.display().to_string(),
         open_dota_api_key: string_key(&json, "openDotaApiKey"),
         stratz_api_token: string_key(&json, "stratzApiToken"),
+        anthropic_api_key: string_key(&json, "anthropicApiKey"),
         account_id,
         pool: json
             .get("pool")
@@ -97,7 +99,7 @@ fn load_config(app: tauri::AppHandle) -> Result<AppConfig, String> {
 /// del archivo (por ejemplo, dbPath). Un valor null borra la clave.
 #[tauri::command]
 fn save_config(app: tauri::AppHandle, changes: Value) -> Result<AppConfig, String> {
-    const ALLOWED: [&str; 4] = ["openDotaApiKey", "stratzApiToken", "accountId", "pool"];
+    const ALLOWED: [&str; 5] = ["openDotaApiKey", "stratzApiToken", "anthropicApiKey", "accountId", "pool"];
     let dir = data_dir(&app)?;
     std::fs::create_dir_all(&dir).map_err(|e| format!("No pude crear {}: {e}", dir.display()))?;
     let config_path = dir.join("config.json");

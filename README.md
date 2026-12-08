@@ -140,7 +140,8 @@ En modo web se precarga con `#s=build&h=1&p=1&e=44,26`.
 
 - **qué comprar ahora:** el siguiente ítem de la build del héroe y los que convienen contra el draft rival que marcaste en la pantalla Draft, con el oro que te falta (descontando los componentes que ya tienes);
 - **lo que viene** en el próximo minuto: stackeo (:53), runas de poder, recompensa y sabiduría, lotos y el cambio de día/noche (`packages/core/src/live.ts`);
-- tu oro, nivel, KDA, last hits, GPM y XPM.
+- tu oro, nivel, KDA, last hits, GPM y XPM;
+- **consejo de Claude:** con «Pedir consejo» (o en modo automático, cada 3 minutos de partida) le manda a Claude (`claude-opus-5-5`, esfuerzo bajo) un resumen de tu estado, el draft que marcaste, los ítems sugeridos y los eventos que vienen, y muestra 2-3 acciones para los próximos minutos. Necesita tu API key de Anthropic en Ajustes (se guarda en `config.json`); cada consejo cuesta unos centavos de dólar. Claude solo sabe lo que le manda la app: nada del rival más allá de sus héroes (`packages/desktop/src/lib/aiCoach.ts`).
 
 La app pasa sola a esta pantalla cuando termina el draft, y al acabar la partida abre su revisión en Mis partidas (se vuelve a consultar sola hasta que OpenDota la tenga y la parsee).
 
@@ -154,7 +155,7 @@ Para activarlo: en la pantalla En vivo pulsa «Activar conexión» (copia `games
 
 Los timings y algunos números requieren que OpenDota haya **parseado** la partida. Si no lo está, la app la manda a parsear: espera unos minutos y pulsa «Volver a consultar». En modo web se prueba con `#s=matches&acc=<account id>`.
 
-**Ajustes** (engranaje arriba a la derecha): Steam account ID (sirve el número, el SteamID64 o el enlace del perfil), tu pool de héroes y la API key de OpenDota. La key se escribe en un campo de contraseña y nunca se muestra. Se guardan en `config.json`, el mismo archivo que lee el servidor MCP. Si Claude Code ya tenía el servidor abierto, reconéctalo con `/mcp` para que lea los cambios. En modo web los ajustes no se pueden guardar.
+**Ajustes** (engranaje arriba a la derecha): Steam account ID (sirve el número, el SteamID64 o el enlace del perfil), tu pool de héroes, la API key de OpenDota, el token de STRATZ y la API key de Anthropic (para los consejos de Claude). La key se escribe en un campo de contraseña y nunca se muestra. Se guardan en `config.json`, el mismo archivo que lee el servidor MCP. Si Claude Code ya tenía el servidor abierto, reconéctalo con `/mcp` para que lea los cambios. En modo web los ajustes no se pueden guardar.
 
 **Cómo obtiene los datos:** la app usa el mismo `core` que el servidor MCP. Las peticiones a internet pasan por el plugin HTTP de Tauri, lo que evita las restricciones CORS del navegador. La caché es el mismo `cache.db`, gracias a tauri-plugin-sql. Lo que consultes en Claude Code ya queda guardado para la app, y al revés.
 

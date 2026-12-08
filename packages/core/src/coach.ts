@@ -622,7 +622,7 @@ export class DotaCoach {
     const c = this.constants!;
     const parts: ItemParts = {};
     for (const [key, it] of Object.entries(c.items)) {
-      parts[key] = { cost: it.cost ?? null, components: it.components ?? [], img: it.img ? STEAM_CDN + it.img.split("?")[0] : undefined };
+      parts[key] = { name: it.dname, cost: it.cost ?? null, components: it.components ?? [], img: it.img ? STEAM_CDN + it.img.split("?")[0] : undefined };
     }
     return { data: { build, parts }, meta };
   }

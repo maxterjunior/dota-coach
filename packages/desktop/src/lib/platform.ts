@@ -11,6 +11,8 @@ export interface AppConfig {
   dbPath: string;
   openDotaApiKey: string | null;
   stratzApiToken: string | null;
+  /** Para los consejos de Claude en el panel En vivo. */
+  anthropicApiKey: string | null;
   accountId: number | null;
   pool: string[];
 }
@@ -66,6 +68,7 @@ export interface ConfigChanges {
   pool?: string[] | null;
   openDotaApiKey?: string | null;
   stratzApiToken?: string | null;
+  anthropicApiKey?: string | null;
 }
 
 /** Guarda en config.json (vía Rust). Solo existe en la app de escritorio. */

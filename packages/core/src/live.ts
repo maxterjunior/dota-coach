@@ -12,7 +12,7 @@ import type { BuildSuggestion } from "./build";
  */
 
 /** Precio y componentes de los ítems que puede sugerir el plan. */
-export type ItemParts = Record<string, { cost: number | null; components: string[]; img?: string }>;
+export type ItemParts = Record<string, { name?: string; cost: number | null; components: string[]; img?: string }>;
 
 export interface LiveItemPlan {
   build: BuildSuggestion;
