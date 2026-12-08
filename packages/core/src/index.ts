@@ -17,5 +17,6 @@ export * from "./recommender/rounds";
 export * from "./recommender/weights";
 export * from "./build";
 export * from "./review";
+export * from "./live";
 export * from "./coach";
 export * from "./account";

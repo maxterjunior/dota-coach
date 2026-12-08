@@ -1,6 +1,7 @@
 import { ConstantsClient } from "./api/constants";
 import { HttpClient, type FetchLike } from "./api/http";
 import { OpenDotaProvider } from "./api/opendota";
+import type { ItemParts, LiveItemPlan } from "./live";
 import { StratzClient, type SynergyRow } from "./api/stratz";
 import type {
   ConstAbility,
@@ -21,7 +22,7 @@ import { suggestBuild, type BuildSuggestion } from "./build";
 import { DataCache, type Cached } from "./cache";
 import { rankName } from "./account";
 import { DotaCoachError } from "./errors";
-import { HeroIndex, type HeroInfo } from "./heroes";
+import { HeroIndex, STEAM_CDN, type HeroInfo } from "./heroes";
 import { PatchService, summarizePatchNotes, type ChangeSummary } from "./patch";
 import { analyzeDraft, type DraftAnalysis } from "./recommender/analyzeDraft";
 import { recommendPick, type Recommendation, type Vulnerability } from "./recommender/recommendPick";
@@ -609,6 +610,21 @@ export class DotaCoach {
     });
     mc.warnings.add("Los ítems por fase salen de partidas de alto nivel registradas por OpenDota.");
     return { data: { ...build, hero }, meta: this.meta(state, mc, build.sampleSize) };
+  }
+
+  /**
+   * Plan de ítems para el panel en vivo: la build del héroe contra el draft rival y el
+   * precio y componentes de cada ítem, para calcular con nextItems() qué comprar según tu
+   * oro e inventario (sin volver a pedir nada en cada actualización del juego).
+   */
+  async liveItemPlan(args: { hero: string; enemies?: string[]; position?: number }): Promise<WithMeta<LiveItemPlan>> {
+    const { data: build, meta } = await this.suggestBuild(args);
+    const c = this.constants!;
+    const parts: ItemParts = {};
+    for (const [key, it] of Object.entries(c.items)) {
+      parts[key] = { cost: it.cost ?? null, components: it.components ?? [], img: it.img ? STEAM_CDN + it.img.split("?")[0] : undefined };
+    }
+    return { data: { build, parts }, meta };
   }
 
   async reviewMatch(args: { matchId: number; accountId?: number; hero?: string }) {
