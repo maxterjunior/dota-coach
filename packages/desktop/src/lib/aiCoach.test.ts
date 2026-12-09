@@ -36,3 +36,53 @@ describe("buildCoachPrompt", () => {
     expect(text).toContain("NO existen en este parche (no los recomiendes): Eternal Shroud");
   });
 });
+
+const { buildChatPrompt, HISTORY_LIMIT } = await import("./aiCoach");
+
+describe("buildChatPrompt", () => {
+  const input = {
+    patch: "7.42a",
+    clock: 400,
+    phase: "En partida",
+    daytime: true,
+    hero: "Lina",
+    position: 2,
+    level: 9,
+    alive: true,
+    gold: 900,
+    kda: [2, 0, 1] as [number, number, number],
+    lastHits: 60,
+    gpm: 480,
+    xpm: 560,
+    items: ["Bottle"],
+    allies: [],
+    enemies: ["Pudge"],
+    nextCore: [],
+    nextCounter: [],
+    timers: [],
+    removedItems: [],
+  };
+
+  it("incluye el estado, la conversación y la pregunta", () => {
+    const text = buildChatPrompt(
+      input,
+      [
+        { role: "coach", text: "- Compra Phase Boots", clock: 346 },
+        { role: "user", text: "¿por qué no Arcane?", clock: 380 },
+      ],
+      "  ¿y si Pudge rota?  ",
+    );
+    expect(text).toContain("Su héroe: Lina, posición 2");
+    expect(text).toContain("[5:46] Coach: - Compra Phase Boots");
+    expect(text).toContain("[6:20] Jugador: ¿por qué no Arcane?");
+    expect(text).toContain("Pregunta del jugador ahora [6:40]: ¿y si Pudge rota?");
+  });
+
+  it("solo reenvía los últimos mensajes", () => {
+    const history = Array.from({ length: HISTORY_LIMIT + 3 }, (_, i) => ({ role: "user" as const, text: `msg${i}`, clock: i }));
+    const text = buildChatPrompt(input, history, "hola");
+    expect(text).not.toContain("msg2\n");
+    expect(text).toContain(`msg${HISTORY_LIMIT + 2}`);
+    expect(text.match(/Jugador: msg/g)).toHaveLength(HISTORY_LIMIT);
+  });
+});

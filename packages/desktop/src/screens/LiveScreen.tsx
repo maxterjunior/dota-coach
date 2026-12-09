@@ -9,7 +9,7 @@ import {
   type WithMeta,
 } from "@dota-coach/core";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { askCoach, type CoachInput, type CoachReply } from "../lib/aiCoach";
+import { askChat, askCoach, HISTORY_LIMIT, type ChatMessage, type CoachInput, type CoachReply } from "../lib/aiCoach";
 import { Button, Card, ErrorBox, fmtTime, ItemIcon, MetaFooter, SectionTitle, Spinner } from "../components/ui";
 import { PHASE, phaseLabel, useGsiSetup, type GsiState } from "../lib/gsi";
 import { useAsync } from "../lib/useAsync";
@@ -137,23 +137,34 @@ const AUTO_KEY = "dota-coach:ai-auto";
 /** Cada cuánto pide consejo el modo automático, en segundos de reloj de la partida. */
 const AUTO_EVERY = 180;
 
+type Message = ChatMessage & Partial<Pick<CoachReply, "model" | "durationMs">>;
+
 function AiCoach({ input, inProgress }: { input: CoachInput | null; inProgress: boolean }) {
-  const [advice, setAdvice] = useState<(CoachReply & { clock: number }) | null>(null);
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [question, setQuestion] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [auto, setAuto] = useState(() => localStorage.getItem(AUTO_KEY) === "1");
   const lastAsk = useRef<number | null>(null);
   const inputRef = useRef(input);
   inputRef.current = input;
+  const messagesRef = useRef(messages);
+  messagesRef.current = messages;
+  const bottom = useRef<HTMLDivElement>(null);
 
-  const ask = useCallback(async () => {
+  useEffect(() => {
+    bottom.current?.scrollIntoView({ block: "nearest" });
+  }, [messages.length, loading]);
+
+  const request = useCallback(async (run: (i: CoachInput) => Promise<CoachReply>, before?: Message) => {
     const i = inputRef.current;
     if (!i) return;
-    lastAsk.current = i.clock;
     setLoading(true);
     setError(null);
+    if (before) setMessages((m) => [...m, before]);
     try {
-      setAdvice({ ...(await askCoach(i)), clock: i.clock });
+      const r = await run(i);
+      setMessages((m) => [...m, { role: "coach", text: r.text, clock: i.clock, model: r.model, durationMs: r.durationMs }]);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -161,12 +172,28 @@ function AiCoach({ input, inProgress }: { input: CoachInput | null; inProgress: 
     }
   }, []);
 
+  const ask = useCallback(() => {
+    if (inputRef.current) lastAsk.current = inputRef.current.clock;
+    return request(askCoach);
+  }, [request]);
+
+  const send = () => {
+    const q = question.trim();
+    const i = inputRef.current;
+    if (!q || !i || loading) return;
+    setQuestion("");
+    const history = messagesRef.current;
+    void request((cur) => askChat(cur, history, q), { role: "user", text: q, clock: i.clock });
+  };
+
   // Modo automático: un consejo cada 3 minutos de partida (se detiene con la pausa).
   const clock = input?.clock ?? null;
   useEffect(() => {
     if (!auto || !inProgress || loading || clock == null) return;
     if (lastAsk.current == null || clock - lastAsk.current >= AUTO_EVERY || clock < lastAsk.current) void ask();
   }, [auto, inProgress, loading, clock, ask]);
+
+  const last = [...messages].reverse().find((m) => m.role === "coach");
 
   return (
     <Card className="space-y-3 ring-gold/30">
@@ -187,21 +214,62 @@ function AiCoach({ input, inProgress }: { input: CoachInput | null; inProgress: 
           {loading ? "Pensando…" : "Pedir consejo"}
         </Button>
       </div>
-      {error && <ErrorBox message={error} />}
-      {advice ? (
-        <div className={loading ? "opacity-60" : ""}>
-          <p className="text-[13px] leading-relaxed whitespace-pre-line text-ink-100">{advice.text}</p>
-          <p className="mt-2 text-[10px] text-ink-500">
-            Al minuto {fmtTime(Math.max(0, advice.clock))} · tu Claude Code{advice.model ? ` (${advice.model})` : ""}
-            {advice.durationMs ? ` · ${(advice.durationMs / 1000).toFixed(1)} s` : ""} · solo con tus datos y el draft que marcaste
-          </p>
+
+      {messages.length === 0 && !error && (
+        <p className="text-sm text-ink-400">
+          Usa tu Claude Code (el comando <code>claude</code>, con tu sesión iniciada), sin API key. Pide un consejo, activa el modo automático o
+          pregúntale lo que quieras abajo.
+        </p>
+      )}
+
+      {messages.length > 0 && (
+        <div className="max-h-80 space-y-2 overflow-y-auto pr-1">
+          {messages.map((m, idx) =>
+            m.role === "coach" ? (
+              <div key={idx} className="rounded-md bg-ink-800 px-3 py-2 ring-1 ring-ink-700">
+                <p className="text-[13px] leading-relaxed whitespace-pre-line text-ink-100">{m.text}</p>
+                <p className="mt-1 text-[10px] text-ink-500">
+                  {fmtTime(Math.max(0, m.clock))}
+                  {m.durationMs ? ` · ${(m.durationMs / 1000).toFixed(1)} s` : ""}
+                </p>
+              </div>
+            ) : (
+              <div key={idx} className="ml-10 rounded-md bg-gold-dim/30 px-3 py-2 ring-1 ring-gold/30">
+                <p className="text-[13px] leading-relaxed whitespace-pre-line text-ink-100">{m.text}</p>
+                <p className="mt-1 text-right text-[10px] text-ink-500">Tú · {fmtTime(Math.max(0, m.clock))}</p>
+              </div>
+            ),
+          )}
+          {loading && <p className="animate-pulse text-[12px] text-ink-400">Claude está pensando…</p>}
+          <div ref={bottom} />
         </div>
-      ) : (
-        !error && (
-          <p className="text-sm text-ink-400">
-            Usa tu Claude Code (el comando <code>claude</code>, con tu sesión iniciada), sin API key. Pide un consejo o activa el modo automático.
-          </p>
-        )
+      )}
+
+      {error && <ErrorBox message={error} />}
+
+      <form
+        className="flex gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          send();
+        }}
+      >
+        <input
+          value={question}
+          onChange={(e) => setQuestion(e.target.value)}
+          placeholder={messages.length ? "¿Por qué ese ítem? ¿Y si van 3 a mi línea?…" : "Pregúntale a Claude sobre tu partida…"}
+          disabled={!input}
+          className="h-9 min-w-0 flex-1 rounded-md bg-ink-900 px-3 text-sm ring-1 ring-ink-600 outline-none focus:ring-gold disabled:opacity-40"
+        />
+        <Button type="submit" tone="gold" disabled={loading || !input || !question.trim()}>
+          Enviar
+        </Button>
+      </form>
+
+      {last && (
+        <p className="text-[10px] text-ink-500">
+          Tu Claude Code{last.model ? ` (${last.model})` : ""} · solo con tus datos y el draft que marcaste · recuerda los últimos {HISTORY_LIMIT} mensajes
+        </p>
       )}
     </Card>
   );
@@ -344,7 +412,7 @@ export function LiveScreen({
         <Timers events={timers} />
       </div>
 
-      <AiCoach input={coachInput} inProgress={gsi.gameState === PHASE.inProgress && !gsi.paused} />
+      <AiCoach key={gsi.matchId} input={coachInput} inProgress={gsi.gameState === PHASE.inProgress && !gsi.paused} />
     </div>
   );
 }
