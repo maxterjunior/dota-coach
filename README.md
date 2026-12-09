@@ -142,6 +142,7 @@ En modo web se precarga con `#s=build&h=1&p=1&e=44,26`.
 - **lo que viene** en el próximo minuto: stackeo (:53), runas de poder, recompensa y sabiduría, lotos y el cambio de día/noche (`packages/core/src/live.ts`);
 - tu oro, nivel, KDA, last hits, GPM y XPM;
 - **consejo de Claude:** con «Pedir consejo» (o en modo automático, cada 3 minutos de partida) le pide a **tu Claude Code** 2-3 acciones para los próximos minutos, a partir de un resumen de tu estado, el draft que marcaste, los ítems sugeridos y los eventos que vienen. No necesita API key: la app lanza `claude -p` sin herramientas ni servidores MCP, con la sesión que ya tienes iniciada (y el modelo que tengas por defecto), así que cuenta contra tu plan de Claude. Tarda unos 5 segundos. Claude solo sabe lo que le manda la app: nada del rival más allá de sus héroes (`packages/desktop/src/lib/aiCoach.ts`, `src-tauri/src/claude_code.rs`).
+- **chat con Claude:** debajo de los consejos puedes preguntarle sobre lo que te recomendó («¿por qué ese ítem?», «¿y si van 3 a mi línea?») o contarle algo que la app no ve para que ajuste el consejo. Cada pregunta es una llamada nueva a `claude -p` (sin guardar sesión) que lleva el estado actual de la partida y los últimos 12 mensajes del chat, así que responde con lo que pasa ahora aunque el consejo sea de hace unos minutos; si la conversación es más larga, Claude no ve los mensajes más antiguos. Las respuestas son cortas (unas 80 palabras) para leerlas de reojo, y la conversación empieza de cero en cada partida.
 
 La app pasa sola a esta pantalla cuando termina el draft, y al acabar la partida abre su revisión en Mis partidas (se vuelve a consultar sola hasta que OpenDota la tenga y la parsee).
 
@@ -155,7 +156,7 @@ Para activarlo: en la pantalla En vivo pulsa «Activar conexión» (copia `games
 
 Los timings y algunos números requieren que OpenDota haya **parseado** la partida. Si no lo está, la app la manda a parsear: espera unos minutos y pulsa «Volver a consultar». En modo web se prueba con `#s=matches&acc=<account id>`.
 
-**Ajustes** (engranaje arriba a la derecha): Steam account ID (sirve el número, el SteamID64 o el enlace del perfil), tu pool de héroes, la API key de OpenDota, el token de STRATZ y la API key de Anthropic (para los consejos de Claude). La key se escribe en un campo de contraseña y nunca se muestra. Se guardan en `config.json`, el mismo archivo que lee el servidor MCP. Si Claude Code ya tenía el servidor abierto, reconéctalo con `/mcp` para que lea los cambios. En modo web los ajustes no se pueden guardar.
+**Ajustes** (engranaje arriba a la derecha): Steam account ID (sirve el número, el SteamID64 o el enlace del perfil), tu pool de héroes, la API key de OpenDota y el token de STRATZ. La key y el token se escriben en campos de contraseña y nunca se muestran. Se guardan en `config.json`, el mismo archivo que lee el servidor MCP. Si Claude Code ya tenía el servidor abierto, reconéctalo con `/mcp` para que lea los cambios. En modo web los ajustes no se pueden guardar.
 
 **Cómo obtiene los datos:** la app usa el mismo `core` que el servidor MCP. Las peticiones a internet pasan por el plugin HTTP de Tauri, lo que evita las restricciones CORS del navegador. La caché es el mismo `cache.db`, gracias a tauri-plugin-sql. Lo que consultes en Claude Code ya queda guardado para la app, y al revés.
 
